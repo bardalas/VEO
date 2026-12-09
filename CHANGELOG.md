@@ -1,5 +1,13 @@
 # VEO Android changelog
 
+## 0.45.90 — 2026-12-09
+- **Radio has a menu entry of its own** (#/radio, its stations alone); YouTube is out of the menu. Channels is now live
+  TV and שודר השבוע. (#508)
+- **Back from this week's programme** returns to שודר השבוע and the card it came from, not to Home. (#508)
+- **Channels' top bar stays put** while the list scrolls; the remote's mark is never hidden under it. (#508)
+- **The side menu fits a 1080p TV at density 2** (Mi Box 4: a 540px page): it no longer scrolls with the VEO mark cut
+  off at the top. (#510)
+
 ## 0.45.89 — 2026-11-20
 - **Channels and Shows.** After a UI/UX review the menu has ערוצים (live, שודר השבוע, radio) and תוכניות (the
   broadcasters' VOD and the Magazine). Channels always opens on the live channels, the last channel watched where the
