@@ -38,6 +38,13 @@ object TorrentEngine {
     // The piece under the start is what playback cannot begin without; everything after it arrives while
     // it is already playing. A larger buffer here is a longer black screen, not a smoother film.
     private const val START_BUFFER_BYTES = 512L * 1024
+    /**
+     * What the film is wanted at once its start is in: below the top on purpose. libtorrent's picker hands out
+     * top-priority pieces first and in an order of its own (rarest first), and goes down the file in order - which is
+     * what SEQUENTIAL_DOWNLOAD means - only below the top. With the whole film at the top it downloaded in no order at
+     * all. The top is left to the pieces just ahead of the reader (StreamServer's deadlines put them there).
+     */
+    private val RESTORE = Priority.FOUR
 
     private val PUBLIC_TRACKERS = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
@@ -128,6 +135,7 @@ object TorrentEngine {
                 val priorities = Priority.array(Priority.IGNORE, ti.numFiles())
                 priorities[idx] = Priority.SEVEN
                 handle.prioritizeFiles(priorities)
+                awaitFilePriorities(handle, priorities, ::superseded)
 
                 val media = StreamServer.Media(
                     file = File(saveDir, ti.files().filePath(idx)),
@@ -135,7 +143,7 @@ object TorrentEngine {
                     size = ti.files().fileSize(idx),
                     pieceLength = ti.pieceLength().toLong(),
                 )
-                bufferStart(handle, media, ti.numPieces(), priorities, ::superseded, onStatus)
+                bufferStart(handle, media, ti.numPieces(), ::superseded, onStatus)
                 if (superseded()) return@Thread
 
                 val srv = StreamServer(handle, media, onStatus).also { it.start() }
@@ -205,11 +213,30 @@ object TorrentEngine {
         throw IllegalStateException("e:start")
     }
 
+    /**
+     * File priorities are applied by libtorrent's disk thread, and the pieces follow only when it answers
+     * (torrent::on_file_priority): piece priorities set before that answer are overwritten by it. The start's focus
+     * often was - and then the whole film was wanted while its first piece was waited for, which came in last.
+     */
+    private fun awaitFilePriorities(handle: TorrentHandle, want: Array<Priority>, superseded: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < deadline && !superseded()) {
+            if (handle.filePriorities().contentEquals(want)) return
+            Thread.sleep(20)
+        }
+    }
+
+    /** The film's pieces wanted, at [level], and nothing else in the torrent. */
+    private fun filmPieces(media: StreamServer.Media, numPieces: Int, level: Priority): Array<Priority> {
+        val want = Priority.array(Priority.IGNORE, numPieces)
+        for (p in media.firstPiece..media.lastPiece) want[p] = level
+        return want
+    }
+
     private fun bufferStart(
         handle: TorrentHandle,
         media: StreamServer.Media,
         numPieces: Int,
-        filePriorities: Array<Priority>,
         superseded: () -> Boolean,
         onStatus: (String) -> Unit
     ) {
@@ -222,6 +249,8 @@ object TorrentEngine {
         for (p in first..minOf(last + 2, media.lastPiece)) focus[p] = Priority.SEVEN
         focus[media.lastPiece] = Priority.SEVEN
         handle.prioritizePieces(focus)
+        // a piece the focus leaves out: wanted again means the focus was overwritten after all, and it is put back
+        val left = (first..media.lastPiece).firstOrNull { focus[it] == Priority.IGNORE } ?: -1
         for (p in first..last) handle.setPieceDeadline(p, 1000 + (p - first) * 100)
         // The end of the file often holds the index (MP4 "moov"); fetch it early too.
         handle.setPieceDeadline(media.lastPiece, 2000)
@@ -230,7 +259,10 @@ object TorrentEngine {
         val need = total * media.pieceLength
         while (!superseded()) {
             val have = (first..last).count { handle.havePiece(it) }
-            if (have == total) { handle.prioritizeFiles(filePriorities); return }   // the start is in: the whole file again
+            // The start is in: the whole film again - as pieces. The file priorities have not changed, and libtorrent
+            // does nothing for an unchanged list, so restoring them left the focus on for the rest of the film.
+            if (have == total) { handle.prioritizePieces(filmPieces(media, numPieces, RESTORE)); return }
+            if (left >= 0 && handle.piecePriority(left) != Priority.IGNORE) handle.prioritizePieces(focus)
             val st = handle.status()
             // whole pieces only count once complete, so show the bytes that have arrived towards them
             onStatus(status("p" to "buffer", "peers" to st.numPeers(), "kbs" to st.downloadRate() / 1024,
