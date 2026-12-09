@@ -90,3 +90,12 @@ main{padding:0 28px 60px}
 [data-layout="tv"] .rail .search .ic svg{width:26px;height:26px}
 [data-layout="tv"] .search input{font-size:17px;padding:10px 16px}
 [data-layout="tv"] .search:focus-within{box-shadow:none}
+/* a 1080p screen at density 2 is a 540px page: the mark, the search, eight entries and the profile are taller than that,
+   so the column scrolled and the mark was cut off at the top (#510). On a short screen the column is tighter. */
+@media(max-height:600px){
+  [data-layout="tv"] .rail{padding-block:10px;gap:0}
+  [data-layout="tv"] .rail .nav{gap:0}
+  [data-layout="tv"] .logo{padding-block:2px 4px}
+  [data-layout="tv"] .search{padding-block:2px 6px}
+  [data-layout="tv"] .rail a{padding-block:7px}
+}
