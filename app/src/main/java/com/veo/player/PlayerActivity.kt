@@ -1226,6 +1226,7 @@ class PlayerActivity : AppCompatActivity() {
                             .flatMap { g -> (0 until g.length).filter { i -> g.isTrackSelected(i) }.map { i -> g.getTrackFormat(i).bitrate } }
                             .maxOrNull()?.toLong()?.takeIf { it > 0 } ?: 0L
                         avoidAudioDescription(tracks)
+                        matchFrameRate(tracks)
                         // sound with no picture - the radio: its mark where the picture would be (#477)
                         if (!tracks.isEmpty) showSoundArt(tracks.groups.none { g -> g.type == C.TRACK_TYPE_VIDEO })
                     }
@@ -2811,6 +2812,25 @@ class PlayerActivity : AppCompatActivity() {
         if (isFinishing && !toNext && intent.getBooleanExtra("torrent", false)) {
             Thread { TorrentEngine.stopCurrent() }.start()
         }
+    }
+
+    /** The screen's refresh is set to a multiple of the picture's own rate. A 25fps film on a 59.94Hz screen holds
+     *  its frames 3,2,3,2,2 refreshes - smooth to a meter, a jolt every second to the eye (measured on the Mi Box:
+     *  frames shown 33/50ms apart, none dropped, #513). The mode keeps the screen's size and only its rate changes;
+     *  the highest exact multiple wins (25 -> 50Hz, 23.976 -> 23.976Hz, 29.97 -> stays at 59.94). Leaving the player
+     *  ends the request with its window. */
+    private fun matchFrameRate(tracks: androidx.media3.common.Tracks) {
+        val fps = tracks.groups.filter { g -> g.type == C.TRACK_TYPE_VIDEO && g.isSelected }
+            .flatMap { g -> (0 until g.length).filter { i -> g.isTrackSelected(i) }.map { i -> g.getTrackFormat(i).frameRate } }
+            .firstOrNull { it > 1f } ?: return
+        @Suppress("DEPRECATION") val disp = window.windowManager.defaultDisplay ?: return
+        val now = disp.mode
+        val best = disp.supportedModes
+            .filter { m -> m.physicalWidth == now.physicalWidth && m.physicalHeight == now.physicalHeight }
+            .filter { m -> val k = m.refreshRate / fps; k >= 0.99f && Math.abs(k - Math.round(k)) < 0.002f * k }
+            .maxByOrNull { it.refreshRate } ?: return
+        if (best.modeId == now.modeId || best.modeId == window.attributes.preferredDisplayModeId) return
+        window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
     }
 
     companion object {
