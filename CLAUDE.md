@@ -230,7 +230,8 @@ that plays, from the player's side menu (`houseRows`: "בית חכם" heads the 
   week). The cloud project's id and secret are the function's secrets (`TUYA_ACCESS_ID`, `TUYA_ACCESS_SECRET`, optional
   `TUYA_ENDPOINT`), never the repo. The page hands the answer straight to the app (`homeSetup`), which keeps it in
   `noBackupFilesDir/home.json`: never in the page's storage (profile sync would carry it), never in a backup. The page
-  sees names and states only. The account is asked once a day (`houseAsked`); Settings -> Account asks at once.
+  sees names and states only. The account is asked once a day after an answer (`houseAsked`; a failure is asked again at the next start);
+  Settings -> Account asks at once.
 - **The switching is local.** TCP 6668, Tuya's LAN protocol 3.3 (AES-ECB with the key) or 3.4 (a session key agreed
   first); one connection per device at a time, two tries. The devices' addresses are learnt from their UDP broadcasts
   (6666/6667, under a multicast lock) - an emulator does not hear them, so a test hands `ip`/`version` in the setup JSON.

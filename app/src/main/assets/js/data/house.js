@@ -34,8 +34,8 @@ export const houseSet = (device, dp, value) => A()?.homeSet?.(device, dp, JSON.s
 export const housePress = (device, dp) => A()?.homePress?.(device, dp);
 
 /**
- * Asks the household's account for its devices and hands them to the app. Not more than once a day unless [force]d -
- * and a week after the account said it has none (another household's). Answers what happened:
+ * Asks the household's account for its devices and hands them to the app. Not more than once a day after an answer
+ * unless [force]d - and a week after the account said it has none (another household's). Answers what happened:
  * ok, none (nothing to ask with), signin, not (not this household), setup (the account's cloud is not set up), fail.
  */
 export async function houseFetch(force = false){
@@ -50,7 +50,9 @@ export async function houseFetch(force = false){
     data = await call('/functions/v1/home-devices', {method: 'POST', body: {}, token});
     said = Array.isArray(data?.devices) ? 'ok' : 'fail';
   }catch(e){ said = e.status === 403 ? 'not' : e.status === 503 ? 'setup' : e.status === 401 ? 'signin' : 'fail'; }
-  store.set(ASKED, {at: Date.now(), said});
+  // only an answer holds the next ask back: a failure (a box up before its Wi-Fi, a cloud not set up yet) is asked again
+  // at the next start, not a day later - its menu entry would have stayed away all that day
+  if(said === 'ok' || said === 'not') store.set(ASKED, {at: Date.now(), said});
   if(said === 'ok') A().homeSetup(JSON.stringify({devices: data.devices}));
   return said;
 }
