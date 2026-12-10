@@ -1,5 +1,6 @@
 /* The menu down the side: which entry is lit, and - on a phone - opening and closing it. */
 import {$} from '../core/dom.js';
+import {houseTiles} from '../data/house.js';
 
 /* A wide screen keeps the menu as a column beside the page; a phone keeps it off-screen until it is
    asked for. `body.railed` says which of the two the remote is dealing with (js/ui/tvnav.js). */
@@ -70,4 +71,9 @@ $('#q')?.addEventListener('keydown', e => {
 export function markNav(active){
   if(!active) return;
   document.querySelectorAll('.nav a').forEach(x => x.classList.toggle('on', x.dataset.r === active));
+}
+/** The house's entry (#521): there once the household's devices are on this device. */
+export function markHouse(){
+  const a = document.querySelector('.nav a[data-r="house"]');
+  if(a) a.hidden = !houseTiles().length;
 }

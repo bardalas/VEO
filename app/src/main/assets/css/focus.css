@@ -53,3 +53,7 @@ body.motion :focus,body.motion :focus-visible{outline:none}
 body.motion .search input:focus{border-color:var(--tungsten);box-shadow:0 0 0 2px var(--tungsten)}
 /* and so does every other text field - the Live page's search had nothing to show it held the remote (#493) */
 body.motion .field:focus{border-color:var(--light);box-shadow:0 0 0 3px var(--light)}
+
+/* the house's tiles (#521): a tile lights up like a channel's, and says its name in the accent */
+.htile:focus{background:var(--raise);border-color:var(--light);box-shadow:0 0 0 2px var(--light)}
+.htile:focus b{color:var(--tungsten)}

@@ -7,6 +7,9 @@
          surface to draw on. -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES"/>
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE"/>
+    <!-- The house (#521): the lights announce themselves by broadcast, which Wi-Fi drops to save power unless an app
+         holds a multicast lock while it listens (Tuya.kt). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application android:theme="@style/Theme.Veo" android:label="VEO" android:icon="@mipmap/ic_launcher"

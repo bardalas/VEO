@@ -682,7 +682,10 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun menuRows(): List<SubsRow> {
         val out = ArrayList<SubsRow>()
-        out.add(SubsRow.Head("כתוביות ושמע"))
+        val house = houseTiles().isNotEmpty()
+        out.add(SubsRow.Head(if (house) "תפריט" else "כתוביות ושמע"))
+        // the house (#521) heads the menu: it opens on the subtitles as before, and the house is one Up from there
+        if (house) out.add(houseNav)
         out.add(SubsRow.Head("כתוביות"))
         // live TV has a translation only when the stream carries one
         if (!live || embeddedSubs())
@@ -757,15 +760,106 @@ class PlayerActivity : AppCompatActivity() {
     private fun openMenu() {
         menuPage = ""
         val rows = menuRows()
-        showRowsPanel(rows, rows.indexOfFirst { it !is SubsRow.Head && it !is SubsRow.Info })
+        showRowsPanel(rows, rows.indexOfFirst { it !is SubsRow.Head && it !is SubsRow.Info && it !== houseNav })
     }
     private fun openMenuPage(page: String) {
         menuFrom = findViewById<ListView>(R.id.chList).selectedItemPosition
         menuPage = page
-        val rows = when (page) { "pick" -> pickRows(); "manual" -> manualRows(); else -> audioRows() }
-        // on what is chosen now; on a page of quantities, its first
+        val rows = when (page) { "pick" -> pickRows(); "manual" -> manualRows(); "house" -> houseRows(); else -> audioRows() }
+        // on what is chosen now; on a page of quantities, and the house's, its first
         val on = rows.indexOfFirst { it is SubsRow.Pick && it.on() }
-        showRowsPanel(rows, if (page != "manual" && on > 0) on else 1)
+        showRowsPanel(rows, if (page != "manual" && page != "house" && on > 0) on else 1)
+        if (page == "house") Tuya.refresh(applicationContext, null) { handler.post { repaintPanel() } }
+    }
+
+    // ---------- the house (#521): its lights, the boiler and the gate, switched from over the film ----------
+    /* The devices answer on the home network (Tuya.kt); each line says how its device stands as the answer comes,
+       and OK switches it. The gate opens on a second press, and a kids profile has the lights alone. */
+    private val houseNav = SubsRow.Nav("בית חכם", { houseSummary() }, { openMenuPage("house") })
+    private var houseBusy = HashSet<String>()                  // "device:dp" being switched now
+    private var armed: Tuya.Tile? = null                       // the gate's button pressed once: a second press opens it
+    private var pressedAt = 0L
+    private val heatWant = HashMap<String, Int>()              // the boiler's target, being stepped and not sent yet
+
+    private fun kidsNow() = getSharedPreferences("veo", MODE_PRIVATE).getString("kids", "off") == "on"
+    private fun houseTiles() = Tuya.tiles(applicationContext, kidsNow())
+    private fun repaintPanel() { if (panelOpen) (findViewById<ListView>(R.id.chList).adapter as? BaseAdapter)?.notifyDataSetChanged() }
+    private fun busyKey(t: Tuya.Tile) = "${t.device}:${t.dp}"
+
+    /** The main page's line: how many lights are on, once they have said. */
+    private fun houseSummary(): String {
+        val lights = houseTiles().filter { it.kind == "light" }
+        val known = lights.mapNotNull { Tuya.isOn(it) }
+        return if (known.isEmpty()) "" else if (known.none { it }) "הכול כבוי" else "${known.count { it }} דולקים"
+    }
+
+    private fun houseRows(): List<SubsRow> {
+        val out = ArrayList<SubsRow>()
+        out.add(SubsRow.Head("בית חכם"))
+        for (t in houseTiles()) {
+            if (t.kind == "press") out.add(SubsRow.Pick(t.name, { false }, { pressGate(t) }, { gateValue(t) },
+                tone = { if (armed === t || Tuya.problem(t.device) != null) 2 else 0 }, note = { t.place }))
+            else out.add(SubsRow.Pick(t.name, { Tuya.isOn(t) == true && busyKey(t) !in houseBusy }, { toggleHouse(t) }, { houseValue(t) },
+                tone = { if (Tuya.problem(t.device) != null) 2 else if (Tuya.isOn(t) == true) 1 else 0 }, note = { t.place }))
+            if (t.kind == "heat" && t.setDp > 0) out.add(SubsRow.Step("טמפרטורת יעד", { degrees(t, heatTarget(t)) }, { step -> stepHeat(t, step) }, fast = true))
+        }
+        return out
+    }
+
+    private fun degrees(t: Tuya.Tile, v: Int?): String {
+        if (v == null) return "…"
+        val div = Math.pow(10.0, t.scale.toDouble())
+        return if (t.scale == 0) "$v°" else "%.1f°".format(v / div)
+    }
+
+    private fun houseValue(t: Tuya.Tile): String {
+        Tuya.problem(t.device)?.let { return if (it == "key") "צריך רענון" else "לא זמין" }
+        if (busyKey(t) in houseBusy) return "…"
+        val on = Tuya.isOn(t) ?: return "…"
+        val word = if (on) "דולק" else "כבוי"
+        return if (t.kind == "heat" && t.nowDp > 0) "$word · ${degrees(t, Tuya.number(t.device, t.nowDp))}" else word
+    }
+
+    private fun toggleHouse(t: Tuya.Tile) {
+        val on = Tuya.isOn(t) ?: return
+        if (Tuya.problem(t.device) != null || !houseBusy.add(busyKey(t))) return
+        Tuya.set(applicationContext, t.device, t.dp, !on) { handler.post { houseBusy.remove(busyKey(t)); repaintPanel() } }
+    }
+
+    private fun heatTarget(t: Tuya.Tile) = heatWant[t.device] ?: Tuya.number(t.device, t.setDp)
+
+    /** The arrows move the target; it is sent once they rest, as one change. */
+    private fun stepHeat(t: Tuya.Tile, step: Int) {
+        val now = heatTarget(t) ?: return
+        heatWant[t.device] = (now + step * t.step).coerceIn(t.min, if (t.max > t.min) t.max else Int.MAX_VALUE)
+        handler.removeCallbacks(heatSend)
+        handler.postDelayed(heatSend, 800)
+    }
+    private val heatSend = Runnable {
+        for ((id, v) in heatWant.toMap()) {
+            val t = houseTiles().firstOrNull { it.device == id && it.kind == "heat" } ?: continue
+            Tuya.set(applicationContext, id, t.setDp, v) { handler.post { heatWant.remove(id); repaintPanel() } }
+        }
+    }
+
+    private fun gateValue(t: Tuya.Tile): String = when {
+        Tuya.problem(t.device) != null -> "לא זמין"
+        armed === t -> "עוד לחיצה"
+        android.os.SystemClock.uptimeMillis() - pressedAt < 3_000 && busyKey(t) in houseBusy -> "נשלח"
+        else -> "לחיצה כפולה"
+    }
+
+    /** The gate: the first press asks for a second, within four seconds; the second presses its button. */
+    private fun pressGate(t: Tuya.Tile) {
+        if (armed !== t) {
+            armed = t
+            handler.postDelayed({ if (armed === t) { armed = null; repaintPanel() } }, 4_000)
+            return
+        }
+        armed = null
+        pressedAt = android.os.SystemClock.uptimeMillis()
+        houseBusy.add(busyKey(t))
+        Tuya.press(applicationContext, t.device, t.dp) { handler.postDelayed({ houseBusy.remove(busyKey(t)); repaintPanel() }, 2_000) }
     }
     /** Back from a page of its own to the main page, on the line that opened it. False on the main page itself. */
     private fun menuBack(): Boolean {

@@ -26,6 +26,7 @@ import {viewShows, viewTv} from './screens/broadcasters.js';
 import {viewAll} from './screens/catalog.js';
 import {viewDetail} from './screens/detail.js';
 import {viewCategory, viewGenre, viewGenres, viewHome} from './screens/home.js';
+import {viewHouse} from './screens/house.js';
 import {viewLibrary} from './screens/library.js';
 import {viewLive} from './screens/live.js';
 import {viewProgramme} from './screens/programme.js';
@@ -35,8 +36,9 @@ import {viewSettings} from './screens/settings.js';
 import {viewWebShow} from './screens/web.js';
 import {viewYouTube} from './screens/youtube.js';
 import {endTaste} from './ui/taste.js';
-import {markNav, openRail} from './ui/rail.js';
+import {markHouse, markNav, openRail} from './ui/rail.js';
 import {signedIn} from './data/account.js';
+import {houseFetch} from './data/house.js';
 import {askAtLaunch} from './screens/signin.js';
 import {sync} from './data/sync.js';
 import './ui/suggest.js';                           // the titles the words could be, listed under the search field as they are typed
@@ -87,7 +89,7 @@ export let lastPaint = 0;                                   // when this screen 
 /** The screens of the kids profile: its home, Movies and Series, the library, a title, search, favourites,
     settings (which shows only the way out) and the profile picker. A child's has neither live TV nor the
     broadcasters' own pages; a teenager's has the programmes and the magazine. Live TV is every profile's (#476). */
-const KIDS_ROUTES = ['', 'detail', 'library', 'settings', 'search', 'all', 'who'];
+const KIDS_ROUTES = ['', 'detail', 'library', 'settings', 'search', 'all', 'who', 'house'];   // the house: its lights alone (#521)
 const TEEN_ROUTES = ['cat', 'genres', 'genre', 'shows', 'web', 'kan', 'r13', 'tv'];   // not Keshet: its episodes are its own site's
 const kidsMay = (r, a) => KIDS_ROUTES.includes(r) || (r === 'cat' && ['movies', 'series'].includes(a))
   || (kidsTeen() && TEEN_ROUTES.includes(r)) || ((r === 'live' || r === 'radio' || r === 'prog') && liveAllowed());
@@ -107,7 +109,7 @@ export async function route(){
   document.body.classList.toggle('who', r === 'who');   // the picker has the screen to itself (screens/profiles.js)
   // the menu lights the place you are in; a title or a search keeps the one it was opened from
   markNav(r === '' ? 'home' : r === 'cat' ? (['movies', 'series'].includes(a) ? a : '') : r === 'all' ? (a === 'movie' ? 'movies' : 'series')
-    : r === 'shows' || r === 'web' || r === 'tv' ? 'shows' : r === 'prog' ? 'live' : ['live', 'radio', 'yt', 'library', 'settings', 'who'].includes(r) ? r
+    : r === 'shows' || r === 'web' || r === 'tv' ? 'shows' : r === 'prog' ? 'live' : ['live', 'radio', 'yt', 'library', 'settings', 'who', 'house'].includes(r) ? r
     : r === 'profile' || r === 'report' ? 'settings' : '');
   if(['', 'cat', 'all', 'genres', 'genre', 'search', 'library', 'shows', 'tv', 'live'].includes(r)) listHash = location.hash || '#/';
   if(r === 'genres') viewGenres();
@@ -127,6 +129,7 @@ export async function route(){
   else if(r === 'search') viewSearch(a);
   else if(r === 'detail') viewDetail(a, b, c);
   else if(r === 'library') viewLibrary();
+  else if(r === 'house') viewHouse();
   else if(r === 'addons') viewAddons();
   else if(r === 'settings') viewSettings(a);
   else if(r === 'who') viewWho();
@@ -229,6 +232,7 @@ export async function boot(){
   const ready = loadAddons();
   const first = await Promise.race([ready, new Promise(r => setTimeout(() => r('slow'), 6000))]);
   if(!picking || location.hash !== '#/who') route();   // render now, with whatever has answered (the picker is up already)
+  markHouse();                                         // the house's menu entry, when its devices are on this device (#521)
   requestAnimationFrame(() => requestAnimationFrame(() => { try{ window.BoothAndroid?.pageShown?.(); }catch{} }));   // drawn: the splash goes
   if(first === 'slow'){
     await ready;                                       // and when the add-ons finally arrive,
@@ -236,6 +240,8 @@ export async function boot(){
   }
   if(bare && !picking && !kidsOn() && settings.start === 'lastch' && store.get('lastChannel', null)) tuneLastChannel();
   setTimeout(loadServices, 3000);
+  // the house (#521): its devices asked of the household's account now and then (the menu has it once they are here)
+  setTimeout(() => houseFetch().then(said => said === 'ok' && markHouse()), 5000);
   // signed in to the household account: take what the other devices did, and send what this one did. A change to this
   // profile is read again at once - but only once, and never while a title plays. A television stays open for days, so
   // this is done also each time the app comes back to the screen (#449).

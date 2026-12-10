@@ -14,6 +14,8 @@ import {clearProgress} from '../data/watch.js';
 import {UI_LANGS, tr} from '../i18n.js';
 import {LINK_PAGE, accountEmail, offerNumber, pairStart, pairWait, signOut, signedIn} from '../data/account.js';
 import {firstSync, sync} from '../data/sync.js';
+import {houseCan, houseFetch, houseTiles} from '../data/house.js';
+import {markHouse} from '../ui/rail.js';
 import {qrSvg} from '../ui/report.js';
 import {parseM3U, playlistCache, playlists, setPlaylists} from '../providers/live.js';
 import {forgetRtv} from '../providers/rtv.js';
@@ -230,6 +232,8 @@ const PANES = {
   account: () => signedIn()
     ? section(tr('acct.title'), lines(line({fid: 'acctWho', label: tr('acct.in'), value: esc(accountEmail() || '')})
         + line({fid: 'acctSync', label: tr('acct.sync'), note: tr('acct.syncNote'), value: acctSay, attrs: 'data-act="acctSync"'})
+        // the house (#521): its devices and their keys, asked of the account again - a device paired anew has a new key
+        + (houseCan() ? line({fid: 'house', label: tr('house.set'), note: tr('house.setNote'), value: houseSay || tr('house.count', {n: houseTiles().length}), attrs: 'data-act="house"'}) : '')
         + line({fid: 'acctAdd', label: tr('acct.add'), attrs: 'data-act="acctAdd"'})
         + line({fid: 'acctOut', label: tr('acct.out'), danger: true, attrs: 'data-act="acctOut"'})) + '<div class="repqr" id="acctbox" style="background:none;padding:0"></div>')
     : section(tr('acct.title'), lines(line({fid: 'acctLink', label: tr('acct.link'), note: tr('acct.linkNote'), attrs: 'data-act="acctLink"'}))
@@ -298,6 +302,7 @@ export function confirmed(b){
 }
 
 let acctSay = '';
+let houseSay = '';
 const ACTS = {
   // another device joins the account by scanning this one's QR
   acctAdd: async () => {
@@ -324,6 +329,14 @@ const ACTS = {
     say.textContent = tr('acct.syncing');
     try{ await firstSync(); }catch(e){}
     location.reload();                                   // the page reads what the account held
+  },
+  house: async () => {
+    houseSay = tr('house.busy');
+    paintSettings('house');
+    const said = await houseFetch(true);
+    houseSay = said === 'ok' ? '' : tr('house.res.' + (['not', 'setup'].includes(said) ? said : 'fail'));
+    markHouse();
+    if($('#spane')) paintSettings('house');
   },
   acctSync: async b => {
     acctSay = tr('acct.syncing'); b.querySelector('.sv span') && (b.querySelector('.sv span').textContent = acctSay);

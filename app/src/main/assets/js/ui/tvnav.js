@@ -25,6 +25,7 @@ export const ROWS_SEL = [
   '.catorder', '.colorpickers', '.hsvrow', '.coloractions', '.addpl', '.add', '.addon', // settings lists, colour picker, add-ons
   '.whos', '.whoacts', '.profhead', '.avgrid', '.profacts',                // who is watching, and a profile's page
   '.ytsearch',                                                             // the YouTube tab: its search and its sign-in
+  '.housegrid', '.hsteps',                                                 // the house: its tiles, the boiler's target (#521)
 ].join(', ');
 // offsetParent is null for position:fixed elements (per spec) even when they're plainly on
 // screen - the rail, the update card and the torrent-status card are all fixed. A size check

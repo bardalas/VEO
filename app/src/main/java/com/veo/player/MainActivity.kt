@@ -565,7 +565,28 @@ class MainActivity : AppCompatActivity() {
             Thread { TorrentEngine.stopCurrent() }.start()
             showStatus("")
         }
+
+        // ---------- the house (#521): the page sees names and state; the keys stay here (Tuya.kt) ----------
+        /** The household's devices, from its account; the box then asks each how it stands. */
+        @JavascriptInterface fun homeSetup(json: String) { Tuya.setup(applicationContext, json); homeRefresh() }
+        /** What there is to switch - a kids profile: the lights alone. */
+        @JavascriptInterface fun homeTiles(): String = Tuya.tilesJson(applicationContext, kidsProfile())
+        /** Every device is asked how it stands; each answer goes to window.boothHome as it comes. */
+        @JavascriptInterface fun homeRefresh() = Tuya.refresh(applicationContext, null, ::homeSay)
+        @JavascriptInterface fun homeSet(device: String, dp: Int, value: String) {
+            if (!homeMay(device, dp, "light", "heat")) return
+            val v = try { org.json.JSONTokener(value).nextValue() } catch (e: Exception) { return }
+            if (v is Boolean || v is Number) Tuya.set(applicationContext, device, dp, v, ::homeSay)
+        }
+        /** A button of the gate: never from a kids profile, whatever the page asks. */
+        @JavascriptInterface fun homePress(device: String, dp: Int) { if (homeMay(device, dp, "press")) Tuya.press(applicationContext, device, dp, ::homeSay) }
+        @JavascriptInterface fun homeForget() = Tuya.forget(applicationContext)
     }
+
+    /** Only what is on the profile's own list, of the kinds the call is for: a kids profile's list has the lights alone. */
+    private fun homeMay(device: String, dp: Int, vararg kinds: String) = Tuya.tiles(applicationContext, kidsProfile())
+        .any { it.device == device && (it.dp == dp || it.setDp == dp) && it.kind in kinds }
+    private fun homeSay(id: String) = runOnUiThread { callPage("boothHome", Tuya.stateJson(id)) }
 
     /**
      * Hand a downloaded version to Android's installer, which is what asks the viewer to confirm it.
