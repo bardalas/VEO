@@ -1,5 +1,12 @@
 # VEO Android changelog
 
+## 0.45.92 — 2026-12-10
+- **The smart home on the TV** (בית חכם): the household's Tuya lights, boiler, parking gate and air conditioner,
+  switched over the home network - on a screen of their own in the menu and, during anything that plays, from the
+  player's side menu. The devices' keys come once from the household's own account and stay on the device; a kids
+  profile sees the lights alone. (#521)
+- **The air conditioner**: on/off, the room's heat, the target and the mode, changed from the remote. (#524)
+
 ## 0.45.91 — 2026-12-10
 - **A torrent's start no longer waits for the whole film.** The download asks for the film's opening first; that request
   was often overwritten a moment later, and the opening came in last. (#516)
