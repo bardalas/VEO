@@ -44,7 +44,7 @@ class StreamServer(
      * seek), and the one it left can stay here a long while, blocked in [awaitPiece] on a piece nobody wants any more.
      * Only the current connection steers the download. It used to be the one nearest the start: after a resume that was
      * the abandoned read of the opening, so the window ahead of it - the film's first minutes - was downloaded before the
-     * piece the picture was waiting for, and the film stopped a minute in.
+     * piece the picture was waiting for, and the film could stop soon after it began.
      */
     @Volatile private var current = 0L
 
