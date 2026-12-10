@@ -1,5 +1,12 @@
 # VEO Android changelog
 
+## 0.45.91 — 2026-12-10
+- **A torrent's start no longer waits for the whole film.** The download asks for the film's opening first; that request
+  was often overwritten a moment later, and the opening came in last. (#516)
+- **A film resumed from the middle starts sooner and no longer stops soon after.** The download now follows the part
+  the player is reading; it kept fetching the opening the player had read first and left, and the part on screen waited
+  behind it. (#518)
+
 ## 0.45.90 — 2026-12-09
 - **Radio has a menu entry of its own** (#/radio, its stations alone); YouTube is out of the menu. Channels is now live
   TV and שודר השבוע. (#508)
