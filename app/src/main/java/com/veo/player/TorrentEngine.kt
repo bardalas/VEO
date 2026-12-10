@@ -42,9 +42,10 @@ object TorrentEngine {
      * What the film is wanted at once its start is in: below the top on purpose. libtorrent's picker hands out
      * top-priority pieces first and in an order of its own (rarest first), and goes down the file in order - which is
      * what SEQUENTIAL_DOWNLOAD means - only below the top. With the whole film at the top it downloaded in no order at
-     * all. The top is left to the pieces just ahead of the reader (StreamServer's deadlines put them there).
+     * all. The top is left to the pieces just ahead of the reader (StreamServer's deadlines put them there, and give
+     * this back to the ones the reader leaves).
      */
-    private val RESTORE = Priority.FOUR
+    internal val RESTORE = Priority.FOUR
 
     private val PUBLIC_TRACKERS = listOf(
         "udp://tracker.opentrackr.org:1337/announce",

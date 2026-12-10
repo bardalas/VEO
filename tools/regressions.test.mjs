@@ -751,9 +751,19 @@ test('a torrent stream keeps a window of pieces wanted ahead of the reader, and 
   const kt = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/PlayerActivity.kt'), 'utf8');
   assert.match(srv, /private fun keepAhead\(\)/);                                       // ahead of the reader, not after a stall
   assert.match(srv, /handle\.setPieceDeadline\(p, 400 \+ rank \* 150\)/);
-  assert.match(srv, /positions\.values\.minOrNull\(\)/);                                // the connection being watched, not the index fetch at the end
+  assert.match(srv, /val at = positions\[current\] \?: return/);                       // the connection being watched (#518 changed which one that is)
   assert.match(eng, /int_types\.request_timeout/); assert.match(eng, /int_types\.max_out_request_queue/);
   assert.match(kt, /if \(live\) 5_000 else if \(torrent\) 15_000 else 6_000/);          // after a stall: a real stretch before going on
+});
+
+test('the download follows the connection being read, not an abandoned one nearer the start, and lets go of what it left (#518)', async () => {
+  const srv = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/StreamServer.kt'), 'utf8');
+  const eng = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/TorrentEngine.kt'), 'utf8');
+  assert.doesNotMatch(srv, /positions\.values\.minOrNull\(\)/);                         // after a resume that was the read of the opening the player had left
+  assert.match(srv, /current = id\s+while \(pos <= end\)/);                              // the newest connection to start reading steers
+  assert.match(srv, /val steering = id == current/);                                     // an older one only waits: its wait is no jump back
+  assert.match(srv, /handle\.resetPieceDeadline\(p\)\s+runCatching \{ handle\.piecePriority\(p, TorrentEngine\.RESTORE\) \}/); // the window left behind is let go
+  assert.match(eng, /internal val RESTORE = Priority\.FOUR/);
 });
 
 test('a source that did not answer is shown only when nothing playable was found (#228)', async () => {

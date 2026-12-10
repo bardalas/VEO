@@ -35,10 +35,18 @@ class StreamServer(
 
     private val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
     @Volatile private var closed = false
-    /** Where each open connection is reading (file-relative bytes): the player may hold several (the index at the end of
-     *  the file, the picture, the sound); the nearest to the start is the one being watched. */
+    /** Where each open connection is reading (file-relative bytes). */
     private val positions = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     private val nextId = java.util.concurrent.atomic.AtomicLong()
+    /**
+     * The connection the player is reading from now: the newest to start reading. The player reads through one
+     * connection at a time and opens a new one for every jump (the index at the end, the place a film resumes at, a
+     * seek), and the one it left can stay here a long while, blocked in [awaitPiece] on a piece nobody wants any more.
+     * Only the current connection steers the download. It used to be the one nearest the start: after a resume that was
+     * the abandoned read of the opening, so the window ahead of it - the film's first minutes - was downloaded before the
+     * piece the picture was waiting for, and the film could stop soon after it began.
+     */
+    @Volatile private var current = 0L
 
     val url: String get() = "http://127.0.0.1:${socket.localPort}/${Uri.encode(media.file.name)}"
 
@@ -109,10 +117,11 @@ class StreamServer(
 
                 val buf = ByteArray(64 * 1024)
                 var pos = start
+                current = id
                 while (pos <= end) {
                     positions[id] = pos
                     val piece = media.pieceAt(pos)
-                    awaitPiece(piece)
+                    awaitPiece(piece, id)
                     val file = raf ?: RandomAccessFile(media.file, "r").also { raf = it }
                     val chunkEnd = minOf(end + 1, media.pieceEnd(piece))
                     file.seek(pos)
@@ -144,21 +153,35 @@ class StreamServer(
      * urgent and the swarm's peers are pointed at the pieces the picture will need next, before the reader arrives at them
      * and stops. (Before, only a reader that had already stalled asked for anything: the film played until the swarm ran
      * out of what it had queued, then froze while the next pieces were found.)
+     *
+     * What the reader has left behind - a jump away, a skip over a few pieces - is let go: no deadline, and the film's own
+     * priority back. libtorrent keeps a deadline until its piece is in, and one already past is the most urgent of all,
+     * so a window left behind was downloaded before the one the reader was in.
      */
     private fun keepAhead() {
-        val at = positions.values.minOrNull() ?: return
+        val at = positions[current] ?: return
         val head = media.pieceAt(at)
         val count = (WINDOW_BYTES / media.pieceLength).toInt().coerceIn(MIN_WINDOW_PIECES, MAX_WINDOW_PIECES)
+        val until = minOf(head + count, media.lastPiece + 1)
+        for (p in windowFrom until windowTo) {
+            if (p in head until until || handle.havePiece(p)) continue
+            handle.resetPieceDeadline(p)
+            runCatching { handle.piecePriority(p, TorrentEngine.RESTORE) }
+        }
+        windowFrom = head
+        windowTo = until
         var rank = 0
-        for (i in 0 until count) {
-            val p = head + i
-            if (p > media.lastPiece) break
+        for (p in head until until) {
             if (handle.havePiece(p)) continue
             handle.setPieceDeadline(p, 400 + rank * 150)
             if (rank < 6) runCatching { handle.piecePriority(p, Priority.SEVEN) }
             rank++
         }
     }
+
+    /** The pieces [keepAhead] gave deadlines to on its last pass (from, until exclusive). Its thread alone uses them. */
+    private var windowFrom = 0
+    private var windowTo = 0
 
     /** The piece the reader last asked for: anything far from it is a jump, not a read. */
     @Volatile private var atPiece = -1
@@ -170,17 +193,23 @@ class StreamServer(
      * wanted equally, so the swarm hands out pieces from everywhere and the ones under the playhead
      * arrive last. Every jump therefore cancels the old queue and puts the pieces at the new position
      * at the top of it - the same trick that gets the first minutes in quickly.
+     *
+     * Only the [current] connection asks for anything: one the player has left just waits, or its wait would
+     * look like a jump back and cancel the reader's queue.
      */
-    private fun awaitPiece(piece: Int) {
-        if (handle.havePiece(piece)) { atPiece = piece; return }
-        val jumped = piece < atPiece || piece > atPiece + READ_AHEAD_PIECES
-        atPiece = piece
-        if (jumped) runCatching { handle.clearPieceDeadlines() }
-        for (i in 0 until READ_AHEAD_PIECES) {
-            val p = piece + i
-            if (p > media.lastPiece || handle.havePiece(p)) continue
-            runCatching { handle.piecePriority(p, if (i < 4) Priority.SEVEN else Priority.SIX) }
-            handle.setPieceDeadline(p, i * 200)
+    private fun awaitPiece(piece: Int, id: Long) {
+        val steering = id == current
+        if (handle.havePiece(piece)) { if (steering) atPiece = piece; return }
+        val jumped = steering && (piece < atPiece || piece > atPiece + READ_AHEAD_PIECES)
+        if (steering) {
+            atPiece = piece
+            if (jumped) runCatching { handle.clearPieceDeadlines() }
+            for (i in 0 until READ_AHEAD_PIECES) {
+                val p = piece + i
+                if (p > media.lastPiece || handle.havePiece(p)) continue
+                runCatching { handle.piecePriority(p, if (i < 4) Priority.SEVEN else Priority.SIX) }
+                handle.setPieceDeadline(p, i * 200)
+            }
         }
         val began = System.currentTimeMillis()
         var told = 0L
@@ -193,7 +222,7 @@ class StreamServer(
                    the card never appeared while the wait was on; and an abandoned read went on talking
                    over the one that replaced it. */
                 val now = System.currentTimeMillis()
-                if (now - began > 700 && now - told > 1000 && piece == atPiece) {
+                if (now - began > 700 && now - told > 1000 && id == current && piece == atPiece) {
                     told = now
                     val st = handle.status()
                     onStatus("""{"p":"seek","kbs":${st.downloadRate() / 1024},"peers":${st.numPeers()}}""")

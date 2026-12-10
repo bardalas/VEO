@@ -412,6 +412,14 @@ the answer and `bufferStart` puts the focus back if it is still overwritten. And
 list does nothing at all, so it cannot be used to lift a piece focus. The film is then wanted at FOUR (`RESTORE`), not
 SEVEN: the picker hands out top-priority pieces rarest-first, and goes down the file in order only below the top - the
 whole film at SEVEN made SEQUENTIAL_DOWNLOAD download in no order. The top is for the deadlines ahead of the reader.
+**The window follows the connection being read, not the one nearest the start (#518).** The player reads through one
+connection at a time and opens a new one for every jump; the one it leaves can stay blocked in `awaitPiece` for minutes.
+`keepAhead` used to anchor on the position nearest the start, so after every resume it was the abandoned read of the
+opening, and the film's first 64 MB went to the top with deadlines. libtorrent keeps a deadline until its piece is in and
+serves past ones first, so the piece under the picture waited 25-90s behind them - every connected peer had it - and the
+film could stop soon after it began. Now `current` (the newest connection) alone steers, and `keepAhead` lets go of what
+the reader leaves behind (deadline reset, `RESTORE`). Nothing but ExoPlayer reads the local address (the guide and logos
+are fetched elsewhere); a second reader would take the steering whenever it opened a connection.
 
 ## Building and debugging locally
 Gradle 9.6.0 + Android Studio's bundled JDK build the debug APK (`gradle --no-daemon :app:assembleDebug`);
