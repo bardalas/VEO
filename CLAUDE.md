@@ -105,7 +105,7 @@ read-only, which is the point): the owner exports a small setter instead — `se
     screen (`AdMark`, `Countdown`), and the break's end found in the archive (`AdSearch`).
   - `WebBundle.kt` — signed over-the-air updates of the web layer (served instead of the APK's assets).
   - `YouTube.kt` — a YouTube video's captions (the video itself plays in the page, ui/ytplayer.js).
-  - `Tuya.kt` — the house (#521): the household's Tuya lights, boiler and gate, switched on the home network (see
+  - `Tuya.kt` — the house (#521): the household's Tuya lights, boiler, air conditioner and gate, switched on the home network (see
     *The house*).
   - `CarApp.kt`, `CarHub.kt`, `CarDiag.kt` — Android Auto.
   - `InstallResultReceiver.kt` — the package installer's answer to the self-update.
@@ -222,7 +222,7 @@ keeps answers in the device key `guideMeta2` (every profile; the first `guideMet
 until it is answered. The answer's genre beats `genreOf`; its picture fills the card (`picart`). Separate from the broadcasters' VOD.
 
 ### The house (`js/data/house.js`, `js/screens/house.js`, `Tuya.kt`, #521)
-The household's Tuya lights, boiler and parking gate, switched from the TV - on its own screen and, during anything
+The household's Tuya lights, boiler, air conditioner and parking gate, switched from the TV - on its own screen and, during anything
 that plays, from the player's side menu (`houseRows`: "בית חכם" heads the menu, the remote opens one row below it).
 - **The keys.** Every device answers only to its own local key. The Supabase function `home-devices` (verify_jwt off: it
   checks the caller itself) reads the household's Tuya cloud project and answers each device's key and data points -
@@ -232,14 +232,24 @@ that plays, from the player's side menu (`houseRows`: "בית חכם" heads the 
   `noBackupFilesDir/home.json`: never in the page's storage (profile sync would carry it), never in a backup. The page
   sees names and states only. The account is asked once a day after an answer (`houseAsked`; a failure is asked again at the next start);
   Settings -> Account asks at once.
-- **The switching is local.** TCP 6668, Tuya's LAN protocol 3.3 (AES-ECB with the key) or 3.4 (a session key agreed
-  first); one connection per device at a time, two tries. The devices' addresses are learnt from their UDP broadcasts
-  (6666/6667, under a multicast lock) - an emulator does not hear them, so a test hands `ip`/`version` in the setup JSON.
+- **The switching is local.** TCP 6668, Tuya's LAN protocol 3.3 (AES-ECB with the key), 3.4 (a session key agreed
+  first) or 3.5 (3.4's conversation in the 6699 frame, sealed with AES-GCM - the frame's header is the seal's AAD, the
+  return code is inside it, and the session key is the GCM of the two numbers' XOR with the first 12 bytes of ours as IV);
+  one connection per device at a time, two tries. The devices' addresses are learnt from their UDP broadcasts
+  (6666/6667, under a multicast lock); a 3.5 device announces nothing until asked "who is here" (REQ_DEVINFO 0x25, 6699,
+  sent from UDP 7000 every 2s while listening - it answers to the address the question names, on 7000; our own question
+  comes back and names no device). An emulator does not hear any of it, so a test hands `ip`/`version` in the setup JSON
+  (or relays the LAN's UDP 7000 into it: `adb emu redir add udp:7000:7000` binds 127.0.0.1 only).
   No Tuya cloud is needed to switch: if the cloud project lapses, the keys already kept go on working.
 - **What is a tile** (`Tuya.tiles`): every switch point of a switch/plug/light device (a switch named "לא בשימוש" is
   left out; a multi-switch device names each, with the device as the place), the boiler (`wk`: on/off, its water's heat,
-  the target, values scaled by 10^scale), the gate (`tdq`: a press is on, one second, off - and on screen it is pressed
-  twice). A kids profile has the lights alone, enforced natively too (`homeMay`).
+  the target, values scaled by 10^scale), an air conditioner (`kt`: on/off, the room's heat, the target - never above 30°,
+  whatever its spec says - and its mode, from the spec's `range`; a fan speed is left out: the module reports values its
+  spec does not list), the gate (`tdq`: a press is on, one second, off - and on screen it is pressed twice). An air
+  conditioner is called by its kind, its own name under it (a module keeps its factory name, "WIFI BLE USB", until renamed
+  in its app). A target and a mode are sent once the arrows rest (800ms), so passing "hot" on the way to "auto" never heats.
+  A kids profile has the lights alone, enforced natively too (`homeSet` takes a switch's boolean, a target's number and
+  only a mode the device lists; `homeMay` for the gate).
 
 ### The wheel and the taste (`js/ui/reel.js`, `js/ui/taste.js`)
 A row of titles is a wheel: the title the remote is on stands still where the row begins, wide, and the row turns

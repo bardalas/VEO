@@ -772,14 +772,18 @@ class PlayerActivity : AppCompatActivity() {
         if (page == "house") Tuya.refresh(applicationContext, null) { handler.post { repaintPanel() } }
     }
 
-    // ---------- the house (#521): its lights, the boiler and the gate, switched from over the film ----------
+    // ---------- the house (#521): its lights, the boiler, the air conditioner and the gate, switched from over the film ----------
     /* The devices answer on the home network (Tuya.kt); each line says how its device stands as the answer comes,
-       and OK switches it. The gate opens on a second press, and a kids profile has the lights alone. */
+       and OK switches it. A target and a mode are sent once the arrows rest. The gate opens on a second press, and a
+       kids profile has the lights alone. */
     private val houseNav = SubsRow.Nav("בית חכם", { houseSummary() }, { openMenuPage("house") })
     private var houseBusy = HashSet<String>()                  // "device:dp" being switched now
     private var armed: Tuya.Tile? = null                       // the gate's button pressed once: a second press opens it
     private var pressedAt = 0L
-    private val heatWant = HashMap<String, Int>()              // the boiler's target, being stepped and not sent yet
+    private val heatWant = HashMap<String, Int>()              // a target (the boiler's, an air conditioner's), being stepped
+    private val heatSent = HashMap<String, Int>()              // ... and sent, until the device answers
+    private val modeWant = HashMap<String, String>()           // an air conditioner's mode, being chosen
+    private val modeSent = HashMap<String, String>()
 
     private fun kidsNow() = getSharedPreferences("veo", MODE_PRIVATE).getString("kids", "off") == "on"
     private fun houseTiles() = Tuya.tiles(applicationContext, kidsNow())
@@ -797,19 +801,21 @@ class PlayerActivity : AppCompatActivity() {
         val out = ArrayList<SubsRow>()
         out.add(SubsRow.Head("בית חכם"))
         for (t in houseTiles()) {
-            if (t.kind == "press") out.add(SubsRow.Pick(t.name, { false }, { pressGate(t) }, { gateValue(t) },
+            val name = t.name.ifEmpty { if (t.kind == "ac") "מזגן" else "" }
+            if (t.kind == "press") out.add(SubsRow.Pick(name, { false }, { pressGate(t) }, { gateValue(t) },
                 tone = { if (armed === t || Tuya.problem(t.device) != null) 2 else 0 }, note = { t.place }))
-            else out.add(SubsRow.Pick(t.name, { Tuya.isOn(t) == true && busyKey(t) !in houseBusy }, { toggleHouse(t) }, { houseValue(t) },
+            else out.add(SubsRow.Pick(name, { Tuya.isOn(t) == true && busyKey(t) !in houseBusy }, { toggleHouse(t) }, { houseValue(t) },
                 tone = { if (Tuya.problem(t.device) != null) 2 else if (Tuya.isOn(t) == true) 1 else 0 }, note = { t.place }))
-            if (t.kind == "heat" && t.setDp > 0) out.add(SubsRow.Step("טמפרטורת יעד", { degrees(t, heatTarget(t)) }, { step -> stepHeat(t, step) }, fast = true))
+            if ((t.kind == "heat" || t.kind == "ac") && t.setDp > 0)
+                out.add(SubsRow.Step("טמפרטורת יעד", { degrees(t.scale, heatTarget(t)) }, { step -> stepHeat(t, step) }, fast = true))
+            if (t.kind == "ac" && t.modeDp > 0) out.add(SubsRow.Step("מצב", { modeWord(modeNow(t)) }, { step -> stepMode(t, step) }))
         }
         return out
     }
 
-    private fun degrees(t: Tuya.Tile, v: Int?): String {
+    private fun degrees(scale: Int, v: Int?): String {
         if (v == null) return "…"
-        val div = Math.pow(10.0, t.scale.toDouble())
-        return if (t.scale == 0) "$v°" else "%.1f°".format(v / div)
+        return if (scale == 0) "$v°" else "%.1f°".format(v / Math.pow(10.0, scale.toDouble()))
     }
 
     private fun houseValue(t: Tuya.Tile): String {
@@ -817,7 +823,31 @@ class PlayerActivity : AppCompatActivity() {
         if (busyKey(t) in houseBusy) return "…"
         val on = Tuya.isOn(t) ?: return "…"
         val word = if (on) "דולק" else "כבוי"
-        return if (t.kind == "heat" && t.nowDp > 0) "$word · ${degrees(t, Tuya.number(t.device, t.nowDp))}" else word
+        return if ((t.kind == "heat" || t.kind == "ac") && t.nowDp > 0) "$word · ${degrees(t.nowScale, Tuya.number(t.device, t.nowDp))}" else word
+    }
+
+    /** An air conditioner's modes in Hebrew; one this list does not know is shown as the device says it. */
+    private val MODES = mapOf("auto" to "אוטומטי", "cold" to "קירור", "cool" to "קירור", "hot" to "חימום", "heat" to "חימום",
+        "wet" to "ייבוש", "dry" to "ייבוש", "wind" to "מאוורר", "fan" to "מאוורר")
+    private fun modeWord(m: String?) = if (m == null) "…" else MODES[m] ?: m
+    private fun modeNow(t: Tuya.Tile) = modeWant[t.device] ?: Tuya.points(t.device)?.optString(t.modeDp.toString())?.ifEmpty { null }
+
+    /** The arrows go through the modes; the one they rest on is sent, as one change - passing heating on the way to
+     *  auto must not heat the room for a moment. */
+    private fun stepMode(t: Tuya.Tile, step: Int) {
+        if (t.modes.isEmpty()) return
+        val at = t.modes.indexOf(modeNow(t) ?: return)
+        modeWant[t.device] = t.modes[Math.floorMod((if (at < 0) 0 else at) + step, t.modes.size)]
+        handler.removeCallbacks(modeSend)
+        handler.postDelayed(modeSend, 800)
+    }
+    private val modeSend = Runnable {
+        for ((id, m) in modeWant.toMap()) {
+            if (modeSent[id] == m) continue
+            val t = houseTiles().firstOrNull { it.device == id && it.modeDp > 0 } ?: continue
+            modeSent[id] = m
+            Tuya.set(applicationContext, id, t.modeDp, m) { handler.post { if (modeWant[id] == m) modeWant.remove(id); modeSent.remove(id); repaintPanel() } }
+        }
     }
 
     private fun toggleHouse(t: Tuya.Tile) {
@@ -837,8 +867,11 @@ class PlayerActivity : AppCompatActivity() {
     }
     private val heatSend = Runnable {
         for ((id, v) in heatWant.toMap()) {
-            val t = houseTiles().firstOrNull { it.device == id && it.kind == "heat" } ?: continue
-            Tuya.set(applicationContext, id, t.setDp, v) { handler.post { heatWant.remove(id); repaintPanel() } }
+            if (heatSent[id] == v) continue
+            val t = houseTiles().firstOrNull { it.device == id && it.setDp > 0 } ?: continue
+            heatSent[id] = v
+            // the device answered: the target stepped is its own now - unless it was stepped again since it was sent
+            Tuya.set(applicationContext, id, t.setDp, v) { handler.post { if (heatWant[id] == v) heatWant.remove(id); heatSent.remove(id); repaintPanel() } }
         }
     }
 

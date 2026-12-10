@@ -1,4 +1,4 @@
-// The house's devices (#521): every light, socket, relay and thermostat of the household's Tuya account - its name, its
+// The house's devices (#521): every light, socket, relay, thermostat and air conditioner of the household's Tuya account - its name, its
 // local key and its data points - for the Android app to switch them on the home network itself (Tuya.kt). A local key
 // switches a light, so only the household's own account gets them (`home_owners`); every other account, and a device
 // that is not signed in, gets nothing. Tuya's Access ID and Secret are this function's secrets (TUYA_ACCESS_ID,
@@ -14,8 +14,8 @@ const cors = {
 }
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors })
 
-/** the kinds the app shows: switches and lights (kg, dd, dj), sockets (cz, pc), relays (tdq), thermostats (wk) */
-const KINDS = new Set(['kg', 'dd', 'dj', 'cz', 'pc', 'tdq', 'wk'])
+/** the kinds the app shows: switches and lights (kg, dd, dj), sockets (cz, pc), relays (tdq), thermostats (wk), air conditioners (kt) */
+const KINDS = new Set(['kg', 'dd', 'dj', 'cz', 'pc', 'tdq', 'wk', 'kt'])
 
 const ID = Deno.env.get('TUYA_ACCESS_ID') ?? ''
 const SECRET = Deno.env.get('TUYA_ACCESS_SECRET') ?? ''
