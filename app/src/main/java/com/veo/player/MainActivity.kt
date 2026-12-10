@@ -573,10 +573,18 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun homeTiles(): String = Tuya.tilesJson(applicationContext, kidsProfile())
         /** Every device is asked how it stands; each answer goes to window.boothHome as it comes. */
         @JavascriptInterface fun homeRefresh() = Tuya.refresh(applicationContext, null, ::homeSay)
+        /** A switch is set on or off, a target to a number, an air conditioner's mode to one of its own modes - and only
+         *  what is on the profile's list (a kids profile: the lights alone), whatever the page asks. */
         @JavascriptInterface fun homeSet(device: String, dp: Int, value: String) {
-            if (!homeMay(device, dp, "light", "heat")) return
             val v = try { org.json.JSONTokener(value).nextValue() } catch (e: Exception) { return }
-            if (v is Boolean || v is Number) Tuya.set(applicationContext, device, dp, v, ::homeSay)
+            val t = Tuya.tiles(applicationContext, kidsProfile()).firstOrNull { it.device == device && it.kind in setOf("light", "heat", "ac") &&
+                (it.dp == dp || (it.setDp > 0 && it.setDp == dp) || (it.modeDp > 0 && it.modeDp == dp)) } ?: return
+            val ok = when (dp) {
+                t.dp -> v is Boolean
+                t.setDp -> v is Number
+                else -> v is String && v in t.modes
+            }
+            if (ok) Tuya.set(applicationContext, device, dp, v, ::homeSay)
         }
         /** A button of the gate: never from a kids profile, whatever the page asks. */
         @JavascriptInterface fun homePress(device: String, dp: Int) { if (homeMay(device, dp, "press")) Tuya.press(applicationContext, device, dp, ::homeSay) }
@@ -585,7 +593,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Only what is on the profile's own list, of the kinds the call is for: a kids profile's list has the lights alone. */
     private fun homeMay(device: String, dp: Int, vararg kinds: String) = Tuya.tiles(applicationContext, kidsProfile())
-        .any { it.device == device && (it.dp == dp || it.setDp == dp) && it.kind in kinds }
+        .any { it.device == device && it.dp == dp && it.kind in kinds }
     private fun homeSay(id: String) = runOnUiThread { callPage("boothHome", Tuya.stateJson(id)) }
 
     /**

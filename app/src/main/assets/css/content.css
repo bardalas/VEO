@@ -215,3 +215,7 @@ svg.glyph{display:block;flex:none;width:calc(var(--gh) * 1.12);height:calc(var(-
 .hsteps{display:flex;align-items:center;gap:12px;margin-top:20px}
 .hsteps span{color:var(--muted);margin-inline-end:6px}
 .hsteps .htarget{min-width:70px;text-align:center;font-size:20px}
+.hsteps .hmode{min-width:110px;justify-content:center}
+.hsteps .htarget + .btn + span{margin-inline-start:18px}
+.htile.ac.on .hic{background:#5AA9E6;color:#0B1220}
+.htile.ac.on .hsay{color:#5AA9E6}
