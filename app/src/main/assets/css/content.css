@@ -191,3 +191,27 @@ svg.glyph{display:block;flex:none;width:calc(var(--gh) * 1.12);height:calc(var(-
 @keyframes sh{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .nav a{white-space:nowrap}
+
+/* ---------- the house (#521): a tile for every light, the boiler and the gate ---------- */
+/* its menu entry is there only once the household's devices are on this device */
+.rail a[hidden]{display:none}
+.housegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;margin-top:6px}
+/* three a row: four left a name like "מקלחת הורים 1" as "מקלחת הו…", the same as its neighbour */
+[data-layout="tv"] .housegrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.htile{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"ic name" "ic place" "ic say";align-content:center;
+  align-items:center;column-gap:14px;min-width:0;min-height:96px;padding:14px 16px;background:var(--surface);border:2px solid transparent;
+  border-radius:16px;color:var(--light);font:inherit;text-align:start;cursor:pointer}
+.htile .hic{grid-area:ic;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;
+  background:var(--raise);color:var(--muted)}
+.htile .hic svg{width:26px;height:26px}
+.htile b{grid-area:name;font-size:18px;font-weight:600;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.htile small{grid-area:place;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.htile .hsay{grid-area:say;font-style:normal;font-size:14px;color:var(--muted)}
+/* a light that is on: its bulb lit in the accent */
+.htile.on .hic{background:var(--tungsten);color:var(--on-accent)}
+.htile.on .hsay{color:var(--tungsten);font-weight:600}
+.htile.far{opacity:.55}
+.htile.arm .hsay{color:#E5A04B;font-weight:600}
+.hsteps{display:flex;align-items:center;gap:12px;margin-top:20px}
+.hsteps span{color:var(--muted);margin-inline-end:6px}
+.hsteps .htarget{min-width:70px;text-align:center;font-size:20px}

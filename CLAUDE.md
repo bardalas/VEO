@@ -56,6 +56,7 @@ app/src/main/assets/
       trending.js       the recommendation engine: what is new and interesting now (IMDb charts and searches, Netflix's Top 10s), scored, playable only
       account.js sync.js  the household's account (Supabase) and keeping profiles the same on every device
       youtube.js        YouTube itself: search and the viewer's own account (TV device sign-in, internal TVHTML5 API)
+      house.js          the house (#521): its devices asked of the account and handed to the app; how each one stands
     providers/          other people's catalogues
       kan.js reshet.js mako.js              broadcasters
       guide.js                              the RaspberryTV guide as a library of programmes (and what Claude says they are)
@@ -69,7 +70,7 @@ app/src/main/assets/
     screens/            one file per screen, each exporting its view function
       home.js catalog.js (the library of a type) detail.js search.js library.js (favourites) live.js (TV and radio)
       programme.js (a programme from the guide: seasons and episodes)
-      broadcasters.js web.js youtube.js (the YouTube tab) settings.js addons.js profiles.js signin.js
+      broadcasters.js web.js youtube.js (the YouTube tab) settings.js addons.js profiles.js signin.js house.js (the smart home)
 ```
 
 A module may use anything from a layer below it (core → data → providers → ui → screens → app.js);
@@ -104,13 +105,15 @@ read-only, which is the point): the owner exports a small setter instead — `se
     screen (`AdMark`, `Countdown`), and the break's end found in the archive (`AdSearch`).
   - `WebBundle.kt` — signed over-the-air updates of the web layer (served instead of the APK's assets).
   - `YouTube.kt` — a YouTube video's captions (the video itself plays in the page, ui/ytplayer.js).
+  - `Tuya.kt` — the house (#521): the household's Tuya lights, boiler and gate, switched on the home network (see
+    *The house*).
   - `CarApp.kt`, `CarHub.kt`, `CarDiag.kt` — Android Auto.
   - `InstallResultReceiver.kt` — the package installer's answer to the self-update.
 - `.github/workflows/` — `build-apk.yml` builds and releases the APK (see Building), `web-release.yml` the
   signed OTA web bundle (`web-v*`), `webos-release.yml` the LG webOS `.ipk` (`webos-v*`).
 - `webos/` — the LG webOS build of the same page (`tools/build_webos.mjs`, bundled with esbuild; `webos/shim.js`
-  stands in for the Android bridge). `supabase/` — the account's backend: veo_sync.sql (profiles, pairing) and guide_meta.sql, edge functions
-  pair-collect and guide-meta. `docs/link` — the pairing page.
+  stands in for the Android bridge). `supabase/` — the account's backend: veo_sync.sql (profiles, pairing), guide_meta.sql and home.sql, edge functions
+  pair-collect, guide-meta and home-devices. `docs/link` — the pairing page.
 
 ## Architecture
 
@@ -218,6 +221,26 @@ repo. The app (`enrichGuide`, after each refresh) sends only browsed programmes 
 keeps answers in the device key `guideMeta2` (every profile; the first `guideMeta` answers were guessed from names and are asked again), and keeps a description per programme (`idx.desc`) only
 until it is answered. The answer's genre beats `genreOf`; its picture fills the card (`picart`). Separate from the broadcasters' VOD.
 
+### The house (`js/data/house.js`, `js/screens/house.js`, `Tuya.kt`, #521)
+The household's Tuya lights, boiler and parking gate, switched from the TV - on its own screen and, during anything
+that plays, from the player's side menu (`houseRows`: "בית חכם" heads the menu, the remote opens one row below it).
+- **The keys.** Every device answers only to its own local key. The Supabase function `home-devices` (verify_jwt off: it
+  checks the caller itself) reads the household's Tuya cloud project and answers each device's key and data points -
+  only to an account listed in `home_owners` (supabase/home.sql; any other gets 403, and the app asks it again only after a
+  week). The cloud project's id and secret are the function's secrets (`TUYA_ACCESS_ID`, `TUYA_ACCESS_SECRET`, optional
+  `TUYA_ENDPOINT`), never the repo. The page hands the answer straight to the app (`homeSetup`), which keeps it in
+  `noBackupFilesDir/home.json`: never in the page's storage (profile sync would carry it), never in a backup. The page
+  sees names and states only. The account is asked once a day after an answer (`houseAsked`; a failure is asked again at the next start);
+  Settings -> Account asks at once.
+- **The switching is local.** TCP 6668, Tuya's LAN protocol 3.3 (AES-ECB with the key) or 3.4 (a session key agreed
+  first); one connection per device at a time, two tries. The devices' addresses are learnt from their UDP broadcasts
+  (6666/6667, under a multicast lock) - an emulator does not hear them, so a test hands `ip`/`version` in the setup JSON.
+  No Tuya cloud is needed to switch: if the cloud project lapses, the keys already kept go on working.
+- **What is a tile** (`Tuya.tiles`): every switch point of a switch/plug/light device (a switch named "לא בשימוש" is
+  left out; a multi-switch device names each, with the device as the place), the boiler (`wk`: on/off, its water's heat,
+  the target, values scaled by 10^scale), the gate (`tdq`: a press is on, one second, off - and on screen it is pressed
+  twice). A kids profile has the lights alone, enforced natively too (`homeMay`).
+
 ### The wheel and the taste (`js/ui/reel.js`, `js/ui/taste.js`)
 A row of titles is a wheel: the title the remote is on stands still where the row begins, wide, and the row turns
 to bring the next one to it (`spotlight`, `place`, `turn`). Once the remote rests on it the title's own story is
@@ -250,7 +273,7 @@ sorted and from which sources; a genre also pulls Cinemeta's popular/top-rated t
   history row starts with the profile's `yt:` progress. Its strings are `ytab.*` (`yt.*` are the player's). Not in kids profiles.
   A screen may name where the remote lands when it arrives from the menu: `[data-land]` (ui/tvnav.js).
 - **The menu** (#504, #508): Home, Movies, Series, **Channels**, **Radio** (`#/radio`: the same page, its stations alone),
-  **Shows**, Favourites, Settings. YouTube (`#/yt`) has no menu entry any more. Channels' head is `data-sticky`: it stays
+  **Shows**, Favourites, **Smart home** (`#/house`, #521: only once the household's devices are on this device), Settings. YouTube (`#/yt`) has no menu entry any more. Channels' head is `data-sticky`: it stays
   at the top, and `focusItem` brings rows below it (`stuck()`); a tab switch moves screenmem's address (`noteHash`).
   **Channels** (`#/live/<tab>`, screens/live.js): בשידור חי (RaspberryTV, or the built-in channels without it) · שודר השבוע
   (the guide's programmes: catch-up, wide cards with the channel's logo, never posters - so they are not taken for VOD) ·
