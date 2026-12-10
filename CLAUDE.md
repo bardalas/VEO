@@ -401,10 +401,17 @@ for waits over ~0.9s. Sources are ranked in `rank()` with a penalty for big file
 first *piece* has arrived and pieces grow with the file. The magnet is built by `buildMagnet(infoHash, sources)`
 with the add-on's trackers in it, so the download does not find its peers through DHT alone.
 **Start-up focus (the big one):** until the first pieces are in, `bufferStart` gives every other piece
-priority 0 (`prioritizePieces`), then restores the file priorities. Left alone, libtorrent hands each of
+priority 0 (`prioritizePieces`), then wants the whole film again (`prioritizePieces`, not `prioritizeFiles`). Left alone, libtorrent hands each of
 dozens of slow peers a piece of its own and the *first* piece completes last: a 2 MB piece took 40-80s
 with ~10 MB already downloaded. Focused, the same titles start in 6-8s on the emulator. Timeouts
 (`request_timeout`, `piece_timeout`) made no difference; do not spend time there again.
+**File priorities land late and overwrite piece priorities (#516).** libtorrent applies `prioritizeFiles` on its disk
+thread and resets every piece from it when that answers (`torrent::on_file_priority`), so a focus set right after it was
+often wiped: the whole film wanted at the top, the start in last (21.7s against 2-5s). `awaitFilePriorities` waits for
+the answer and `bufferStart` puts the focus back if it is still overwritten. And `prioritizeFiles` with an unchanged
+list does nothing at all, so it cannot be used to lift a piece focus. The film is then wanted at FOUR (`RESTORE`), not
+SEVEN: the picker hands out top-priority pieces rarest-first, and goes down the file in order only below the top - the
+whole film at SEVEN made SEQUENTIAL_DOWNLOAD download in no order. The top is for the deadlines ahead of the reader.
 
 ## Building and debugging locally
 Gradle 9.6.0 + Android Studio's bundled JDK build the debug APK (`gradle --no-daemon :app:assembleDebug`);
