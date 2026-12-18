@@ -1799,3 +1799,10 @@ test("whatever moves the remote, the control it lands on is brought onto the scr
   const nav = await readFile(path.join(assets, 'js/ui/tvnav.js'), 'utf8');
   assert.match(nav, /addEventListener\('focusin', e => \{[\s\S]*?r\.bottom < 0 \|\| r\.top > innerHeight\)\) focusItem\(el\)/);
 });
+
+test('"Because you watched" names only a title really watched, not one opened, saved or started and left (#537)', async () => {
+  const t = await readFile(path.join(assets, 'js/data/taste.js'), 'utf8');
+  assert.match(t, /const watched = id => Object\.values\(progress\)\.some\(x => x\.metaId === id && \(x\.done \|\| x\.t >= WATCHED_S\)\)/);
+  assert.match(t, /export const becauseTitles = type => taste\.last\.filter\([^\n]*&& watched\(x\.id\)\)/);
+  assert.match(t, /const WATCHED_S = 300;/);
+});
