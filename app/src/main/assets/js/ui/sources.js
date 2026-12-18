@@ -97,7 +97,7 @@ export function rank(x){
   const quality = {'1080p': 1, '720p': .92, '4K': .6, 'SD': .45, 'Other': .35}[x.q] ?? .3;
   // A device that cannot play 4K, or HEVC, has it kept last (Settings → Playback): still offered - the
   // viewer may know better - but never started by itself while anything else is there.
-  if(beyondDevice(x) || x.size > room()) return .001 * quality;
+  if(beyondDevice(x)) return .001 * quality;
   // A stream starts when the first piece has arrived, and pieces grow with the file: a small file starts
   // sooner (and huge remuxes stall), so size counts against a source as well as seeders for it.
   const gb = x.size ? x.size / GB : 0;
@@ -105,18 +105,6 @@ export function rank(x){
   return Math.log10(seeds + 1) * quality * size;
 }
 
-/** The largest film this device can hold while it plays (#529): a torrent's film is kept on it whole, and a small box
-    has room for few. A source over that is kept last like one the device cannot play, and the app refuses it in words
-    if it is chosen all the same (tor.err.space). Asked of the app, and remembered for a few seconds: a list is ranked
-    in one go, and the answer moves as films come and go. Where nobody answers (a browser, webOS) everything fits. */
-let roomIs = Infinity, roomAt = 0;
-function room(){
-  if(Date.now() - roomAt > 5000){
-    roomAt = Date.now();
-    try { const n = window.BoothAndroid?.torrentRoom?.(); roomIs = n >= 0 ? n : Infinity; } catch { roomIs = Infinity; }
-  }
-  return roomIs;
-}
 /** Whether [x] is a format the viewer said this device does not play. */
 const beyondDevice = x => settings.cap !== 'all' && (x.q === '4K' || (settings.cap === 'nohevc' && x.tags.some(t => t === 'HEVC' || t === 'DV')));
 
