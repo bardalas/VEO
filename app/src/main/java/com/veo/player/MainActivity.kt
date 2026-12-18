@@ -853,6 +853,15 @@ class MainActivity : AppCompatActivity() {
             callPage("boothSearchKey")
             return true
         }
-        return super.dispatchKeyEvent(event)
+        // a transport key the page did not take goes nowhere, not to another app's music (#527)
+        return super.dispatchKeyEvent(event) || transportKey(event.keyCode)
     }
+}
+
+/** The remote's transport keys: the ones Android hands to another app's media session when the app in front lets them go (#527). */
+internal fun transportKey(code: Int) = when (code) {
+    android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+    android.view.KeyEvent.KEYCODE_MEDIA_STOP, android.view.KeyEvent.KEYCODE_MEDIA_NEXT, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+    android.view.KeyEvent.KEYCODE_MEDIA_REWIND, android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, android.view.KeyEvent.KEYCODE_MEDIA_RECORD -> true
+    else -> false
 }

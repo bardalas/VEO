@@ -1342,6 +1342,10 @@ class PlayerActivity : AppCompatActivity() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources, DefaultExtractorsFactory().setTsExtractorFlags(nonIdr)))
             .setLoadControl(loadControl)
             .build().also {
+                // The sound is asked for (#527): whatever else was playing - a music app left running - is told to
+                // stop when this starts, and this pauses when something else takes the sound for good. The
+                // attributes are the ones the player had by default, so nothing about the sound itself changes.
+                it.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
                 // Hebrew subtitles on by default (also picks embedded Hebrew tracks in MKVs) - unless the
                 // viewer turned them off in the subtitles panel.
                 applyTextTracks(it)                   // one owner for what is shown, panel and player alike
@@ -2684,8 +2688,13 @@ class PlayerActivity : AppCompatActivity() {
     // banner - a press points at the programme before or after, OK tunes to it, Back gives it up - while
     // holding them runs inside what is already playing. A film keeps the player's own controls, and Up
     // opens its subtitles.
+    /* A transport key belongs to this screen or to nobody (#527). One that nothing here answered - Stop, Next on a
+       film, the release of every one of them - used to be handed on by Android to the last app that had a media
+       session, and the music app on the television started playing behind the film with nothing on screen saying so. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = keys(event) || transportKey(event.keyCode)
+
     @OptIn(UnstableApi::class)
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    private fun keys(event: KeyEvent): Boolean {
         val code = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
         val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||
