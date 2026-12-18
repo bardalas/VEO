@@ -453,6 +453,14 @@ serves past ones first, so the piece under the picture waited 25-90s behind them
 film could stop soon after it began. Now `current` (the newest connection) alone steers, and `keepAhead` lets go of what
 the reader leaves behind (deadline reset, `RESTORE`). Nothing but ExoPlayer reads the local address (the guide and logos
 are fetched elsewhere); a second reader would take the steering whenever it opened a connection.
+**A piece stuck with a slow peer is chased (#534).** libtorrent asks another peer for a block only once its request times
+out (up to `request_timeout`, 10s), and deadlines did not change that: measured on a TV at 4-9 MB/s, the film's fourth piece
+waited 7.7s while fifty others arrived, and the first picture came 12-18s after the player opened. When the reader has
+waited `STRAGGLER_MS` while 2+ other pieces came in, `StreamServer.chase` wants only the few pieces from it on (end game: every
+peer is asked for the stuck blocks) and `letGo` puts the priorities back when it is in; `keepAhead` waits meanwhile. This
+needs `close_redundant_connections` off: a torrent with nothing left to want is "finished" and drops every seed (22 peers to
+3, then a minute of nothing) - which the opening's focus and a film kept in part could also trigger. The wait's card shows
+words and a bar of the opening's own blocks, no numbers.
 
 ## Building and debugging locally
 Gradle 9.6.0 + Android Studio's bundled JDK build the debug APK (`gradle --no-daemon :app:assembleDebug`);

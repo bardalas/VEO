@@ -115,6 +115,11 @@ object TorrentEngine {
                     .setInteger(settings_pack.int_types.request_timeout.swigValue(), 10)
                     .setInteger(settings_pack.int_types.piece_timeout.swigValue(), 8)
                     .setInteger(settings_pack.int_types.max_out_request_queue.swigValue(), 1000)
+                    // Every piece wanted can be in for a moment - the opening while the rest waits, the pieces chased while
+                    // the reader waits (StreamServer.chase), a film kept in part - and a torrent with nothing left to want
+                    // is finished, and drops every seed it is connected to: most of a film's swarm. Measured: 22 peers to 3,
+                    // then nothing at all for a minute while they were found again (#534).
+                    .setBoolean(settings_pack.bool_types.close_redundant_connections.swigValue(), false)
             )
             started = true
         }
@@ -302,10 +307,14 @@ object TorrentEngine {
             // does nothing for an unchanged list, so restoring them left the focus on for the rest of the film.
             if (have == total) { handle.prioritizePieces(filmPieces(media, numPieces, RESTORE, keep)); return }
             if (left >= 0 && handle.piecePriority(left) != Priority.IGNORE) handle.prioritizePieces(focus)
-            val st = handle.status()
-            // whole pieces only count once complete, so show the bytes that have arrived towards them
-            onStatus(status("p" to "buffer", "peers" to st.numPeers(), "kbs" to st.downloadRate() / 1024,
-                "got" to st.totalPayloadDownload().coerceAtMost(need), "need" to need))
+            // How much of the opening itself is in: its pieces, and the blocks of those still arriving (#534). The
+            // torrent's whole download used to be shown, and with the end and the next pieces coming at the same time
+            // the bar was full while the opening was still missing - ten seconds of it, measured.
+            val block = media.pieceLength / maxOf(1, handle.downloadQueue.firstOrNull()?.blocksInPiece() ?: 1)
+            val part = handle.downloadQueue.filter { it.pieceIndex() in first..last }
+                .sumOf { (it.finished() + it.writing()) * block }
+            val done = (have * media.pieceLength + part).coerceAtMost(need)
+            onStatus(status("p" to "buffer", "peers" to handle.status().numPeers(), "pct" to done * 100 / need))
             Thread.sleep(500)
         }
     }
