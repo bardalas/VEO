@@ -171,13 +171,33 @@ class StreamServer(
         windowFrom = head
         windowTo = until
         var rank = 0
+        var gap = until                      // the first piece of the window that is not in yet
         for (p in head until until) {
             if (handle.havePiece(p)) continue
+            if (rank == 0) gap = p
             handle.setPieceDeadline(p, 400 + rank * 150)
             if (rank < 6) runCatching { handle.piecePriority(p, Priority.SEVEN) }
             rank++
         }
+        // The window is in: the rest of the film comes at the storage's pace. Less than half of it in front of the
+        // reader - a jump, a film whose own rate is above the pace - and the swarm is given its head again.
+        if (gap == until) pace(true) else if (gap - head < (until - head) / 2) pace(false)
     }
+
+    /**
+     * The film's rate of arrival, held down once nothing is urgent (#529). The whole film is wanted as soon as its start
+     * is in, and a good swarm delivers it faster than a small box's storage writes: 9 MB/s was measured arriving on a box
+     * that writes 6. The storage then served nothing else - the system waited 17 seconds for a write of a few kilobytes,
+     * and the whole device stopped answering the remote while the film went on downloading. [PACED_BYTES_PER_SEC] is under
+     * what such storage writes and far above what a film plays at, so the film still fills on ahead of the viewer. The
+     * limit is this torrent's own, and goes with it.
+     */
+    private fun pace(on: Boolean) {
+        if (on == paced) return
+        paced = on
+        runCatching { handle.setDownloadLimit(if (on) PACED_BYTES_PER_SEC else 0) }
+    }
+    @Volatile private var paced = false
 
     /** The pieces [keepAhead] gave deadlines to on its last pass (from, until exclusive). Its thread alone uses them. */
     private var windowFrom = 0
@@ -203,7 +223,7 @@ class StreamServer(
         val jumped = steering && (piece < atPiece || piece > atPiece + READ_AHEAD_PIECES)
         if (steering) {
             atPiece = piece
-            if (jumped) runCatching { handle.clearPieceDeadlines() }
+            if (jumped) { runCatching { handle.clearPieceDeadlines() }; pace(false) }   // a jump waits for nothing
             for (i in 0 until READ_AHEAD_PIECES) {
                 val p = piece + i
                 if (p > media.lastPiece || handle.havePiece(p)) continue
@@ -252,5 +272,6 @@ class StreamServer(
         const val MIN_WINDOW_PIECES = 16
         const val MAX_WINDOW_PIECES = 96
         const val AHEAD_EVERY_MS = 500L
+        const val PACED_BYTES_PER_SEC = 3 * 1024 * 1024
     }
 }

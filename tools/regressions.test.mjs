@@ -766,6 +766,26 @@ test('the download follows the connection being read, not an abandoned one neare
   assert.match(eng, /internal val RESTORE = Priority\.FOUR/);
 });
 
+test("a film arrives at the storage's pace once the stretch ahead is in, and one the device has no room for is refused (#529)", async () => {
+  const srv = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/StreamServer.kt'), 'utf8');
+  const eng = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/TorrentEngine.kt'), 'utf8');
+  const main = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/MainActivity.kt'), 'utf8');
+  const src = await readFile(path.join(assets, 'js/ui/sources.js'), 'utf8');
+  const i18n = await readFile(path.join(assets, 'js/i18n.js'), 'utf8');
+  // the window ahead of the reader in: paced; less than half of it in front of the reader, or a jump: full speed again
+  assert.match(srv, /if \(gap == until\) pace\(true\) else if \(gap - head < \(until - head\) \/ 2\) pace\(false\)/);
+  assert.match(srv, /if \(jumped\) \{ runCatching \{ handle\.clearPieceDeadlines\(\) \}; pace\(false\) \}/);
+  assert.match(srv, /handle\.setDownloadLimit\(if \(on\) PACED_BYTES_PER_SEC else 0\)/);   // this torrent's own limit, not the session's
+  assert.match(srv, /const val PACED_BYTES_PER_SEC = 3 \* 1024 \* 1024/);
+  // refused before the film's file is asked for - and the torrent is let go, or it would go on downloading behind the message
+  assert.match(eng, /fileSize\(idx\) > room\(context\)\) \{ stopCurrent\(\); throw IllegalStateException\("e:space"\) \}\s+onFileSelected/);
+  assert.match(eng, /usableSpace - SPACE_RESERVE\)\.coerceAtLeast\(0\)/);
+  assert.match(main, /@JavascriptInterface fun torrentRoom\(\): Double = TorrentEngine\.room\(applicationContext\)\.toDouble\(\)/);
+  assert.match(src, /if\(beyondDevice\(x\) \|\| x\.size > room\(\)\) return \.001 \* quality;/);   // kept last, never started by itself
+  assert.match(src, /window\.BoothAndroid\?\.torrentRoom\?\.\(\)/);                          // a browser and webOS have no such answer: everything fits
+  assert.equal((i18n.match(/'tor\.err\.space'/g) || []).length, 2);                            // said in both languages
+});
+
 test('a source that did not answer is shown only when nothing playable was found (#228)', async () => {
   const src = await readFile(path.join(assets, 'js/ui/sources.js'), 'utf8');
   assert.match(src, /const failure = errors\.length && !best \?/);

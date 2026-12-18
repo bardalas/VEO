@@ -58,6 +58,15 @@ object TorrentEngine {
         "udp://tracker.dler.org:6969/announce",
     )
 
+    /**
+     * How big a film this device can hold while it plays: what is free where films are kept, less what Android itself
+     * must keep free ([SPACE_RESERVE]: below it the system starts deleting apps' caches - this film among them - and
+     * slows to a crawl). The page asks too, and keeps sources that do not fit last (ui/sources.js).
+     */
+    fun room(context: Context): Long =
+        (File(context.cacheDir, "torrents").apply { mkdirs() }.usableSpace - SPACE_RESERVE).coerceAtLeast(0)
+    private const val SPACE_RESERVE = 500L * 1024 * 1024
+
     /** Call at app start: clears old downloads and bootstraps DHT so the first stream starts faster. */
     fun warmUp(context: Context) {
         Thread {
@@ -132,6 +141,9 @@ object TorrentEngine {
                 // The add-on's stream label can describe a whole season pack. Subtitle matching needs
                 // the exact episode file the torrent actually selected, and metadata gives us that here
                 // while the opening pieces are still buffering.
+                // The whole film is kept on the device while it plays. One that does not fit is refused here, in words,
+                // before a byte of it is written: it used to start, and fill the device while it played (#529).
+                if (ti.files().fileSize(idx) > room(context)) { stopCurrent(); throw IllegalStateException("e:space") }
                 onFileSelected(ti.files().filePath(idx))
                 val priorities = Priority.array(Priority.IGNORE, ti.numFiles())
                 priorities[idx] = Priority.SEVEN

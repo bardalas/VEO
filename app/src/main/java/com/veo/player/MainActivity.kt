@@ -255,6 +255,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /** The largest film a torrent can be here, in bytes: it is kept on the device while it plays (#529). */
+        @JavascriptInterface fun torrentRoom(): Double = TorrentEngine.room(applicationContext).toDouble()
+
         /** [sourcesJson]: the Stremio stream's `sources` array, e.g. ["tracker:udp://…", "dht:…"]. */
         @JavascriptInterface fun playTorrent(
             infoHash: String, fileIdx: Int, title: String, sourcesJson: String, videoId: String, release: String,
