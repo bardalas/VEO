@@ -810,6 +810,25 @@ test("a film arrives at the storage's pace, and one larger than the device's roo
     await readFile(path.join(repo, 'app/src', abi, 'libveoholes.so'));                       // built for every ABI the torrent engine ships for
 });
 
+test('a block stuck with a slow peer is asked of another within 3s, seeds stay connected, and the wait is a bar with no numbers (#534)', async () => {
+  const srv = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/StreamServer.kt'), 'utf8');
+  const eng = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/TorrentEngine.kt'), 'utf8');
+  const tor = await readFile(path.join(assets, 'js/ui/torrent.js'), 'utf8');
+  assert.match(eng, /request_timeout\.swigValue\(\), 3\)/); assert.match(eng, /piece_timeout\.swigValue\(\), 3\)/);
+  // deadlines for the nearest pieces only, so a fast peer has room to take a stuck block
+  assert.match(srv, /if \(rank < DEADLINE_PIECES\) handle\.setPieceDeadline\(p, 400 \+ rank \* 150\) else handle\.resetPieceDeadline\(p\)/);
+  // no focus on a few pieces while the reader waits: end game asks one block at a time of each peer, and with 8 MB pieces
+  // the download fell to almost nothing
+  assert.doesNotMatch(srv, /fun chase\(/);
+  // a torrent with nothing left to want drops its seeds: that must not happen to a stream whose priorities move
+  assert.match(eng, /close_redundant_connections\.swigValue\(\), false\)/);
+  // the opening's own blocks are counted, not the torrent's whole download
+  assert.match(eng, /"pct" to done \* 100 \/ need/);
+  assert.doesNotMatch(eng, /"got" to/);
+  assert.match(tor, /return \{msg: tr\('tor\.buffer'\), frac: o\.pct >= 0 \? Math\.min\(1, o\.pct \/ 100\) : null\}/);
+  assert.doesNotMatch(tor, /sub:/);
+});
+
 test('a source that did not answer is shown only when nothing playable was found (#228)', async () => {
   const src = await readFile(path.join(assets, 'js/ui/sources.js'), 'utf8');
   assert.match(src, /const failure = errors\.length && !best \?/);

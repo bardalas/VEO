@@ -453,6 +453,15 @@ serves past ones first, so the piece under the picture waited 25-90s behind them
 film could stop soon after it began. Now `current` (the newest connection) alone steers, and `keepAhead` lets go of what
 the reader leaves behind (deadline reset, `RESTORE`). Nothing but ExoPlayer reads the local address (the guide and logos
 are fetched elsewhere); a second reader would take the steering whenever it opened a connection.
+**A block stuck with a slow peer (#534).** libtorrent asks another peer for a block only once its request times out, and
+deadlines did not change that: measured on a TV at 4-9 MB/s, the film's fourth piece waited 7.7s (the old 10s
+`request_timeout`) while fifty others arrived, and the first picture came 12-18s after the player opened. `request_timeout`
+and `piece_timeout` are 3s, and only the nearest `DEADLINE_PIECES` of the window carry deadlines (a fast peer's queue full
+of urgent requests had no room for a stuck block). Tried and dropped: wanting only the few pieces from the reader while it
+waits - end game then asks each peer one block at a time, and with 8 MB pieces the download fell to 43 KB/s.
+`close_redundant_connections` is off: a torrent with nothing left to want is "finished" and drops every seed (22 peers to
+3, then a minute of nothing) - which the opening's focus and a film kept in part can trigger. The wait's card shows words
+and a bar of the opening's own blocks, no numbers.
 
 ## Building and debugging locally
 Gradle 9.6.0 + Android Studio's bundled JDK build the debug APK (`gradle --no-daemon :app:assembleDebug`);

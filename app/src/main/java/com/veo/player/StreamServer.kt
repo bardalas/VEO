@@ -181,7 +181,9 @@ class StreamServer(
         for (p in head until until) {
             if (handle.havePiece(p)) continue
             if (rank == 0) gap = p
-            handle.setPieceDeadline(p, 400 + rank * 150)
+            // Deadlines for the nearest few only (#534). With one on every piece of the window, every fast peer's queue
+            // was full of urgent requests, and a block stuck with a slow peer had nobody free to ask it of again.
+            if (rank < DEADLINE_PIECES) handle.setPieceDeadline(p, 400 + rank * 150) else handle.resetPieceDeadline(p)
             if (rank < 6) runCatching { handle.piecePriority(p, Priority.SEVEN) }
             rank++
         }
@@ -380,6 +382,7 @@ class StreamServer(
         fun aheadPieces(keep: Long, pieceLength: Long) = (keep / 2 / pieceLength).toInt().coerceAtLeast(MIN_WINDOW_PIECES)
         private val RANGE = Regex("bytes=(\\d*)-(\\d*)")
         private const val READ_AHEAD_PIECES = 12
+        private const val DEADLINE_PIECES = 8
         private const val WINDOW_BYTES = 64L * 1024 * 1024
         private const val MIN_WINDOW_PIECES = 16
         private const val MAX_WINDOW_PIECES = 96

@@ -7,15 +7,15 @@ import {tvFocus} from './tvnav.js';
 export function torrentText(raw, isError){
   if(isError && /^e:\w+$/.test(raw || '')) return {msg: tr(STRINGS_HAVE('tor.err.' + raw.slice(2)) ? 'tor.err.' + raw.slice(2) : 'tor.err.other'), frac: null};
   if(!raw || raw[0] !== '{') return {msg: raw, frac: null};
-  const o = JSON.parse(raw), mb = b => (b / 1048576).toFixed(1);
+  const o = JSON.parse(raw);
   if(o.p === 'start') return {msg: tr('tor.start'), frac: null};
   if(o.p === 'dht') return {msg: tr('tor.dht', o), frac: null};
   if(o.p === 'meta') return {msg: tr('tor.meta'), frac: null};
   // a jump lands where nothing has been downloaded yet: the pieces there are being asked for now
-  // the words, and the numbers apart from them: a line of both, in two directions at once, came out scrambled
-  if(o.p === 'seek') return {msg: tr('tor.seek'), sub: tr('tor.stats', o), frac: null};
+  // words and a bar, no numbers: speeds, peers and megabytes told the viewer nothing (#534)
+  if(o.p === 'seek') return {msg: tr('tor.seek'), frac: null};
   if(!o.peers) return {msg: tr('tor.peers'), frac: null};
-  return {msg: tr('tor.buffer'), sub: `${mb(o.got)}/${mb(o.need)} MB · ${tr('tor.stats', o)}`, frac: o.need ? Math.min(1, o.got / o.need) : null};
+  return {msg: tr('tor.buffer'), frac: o.pct >= 0 ? Math.min(1, o.pct / 100) : null};
 }
 const STRINGS_HAVE = key => key in STRINGS.he;
 export let tstatTimer = 0;
