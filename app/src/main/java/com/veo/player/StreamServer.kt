@@ -163,7 +163,6 @@ class StreamServer(
      * so a window left behind was downloaded before the one the reader was in.
      */
     private fun keepAhead() {
-        if (held != null) return                                       // a stuck piece is being chased ([chase])
         val at = positions[current] ?: return
         val head = media.pieceAt(at)
         if (sliding || checking) slide(head)
@@ -182,7 +181,9 @@ class StreamServer(
         for (p in head until until) {
             if (handle.havePiece(p)) continue
             if (rank == 0) gap = p
-            handle.setPieceDeadline(p, 400 + rank * 150)
+            // Deadlines for the nearest few only (#534). With one on every piece of the window, every fast peer's queue
+            // was full of urgent requests, and a block stuck with a slow peer had nobody free to ask it of again.
+            if (rank < DEADLINE_PIECES) handle.setPieceDeadline(p, 400 + rank * 150) else handle.resetPieceDeadline(p)
             if (rank < 6) runCatching { handle.piecePriority(p, Priority.SEVEN) }
             rank++
         }
@@ -339,17 +340,10 @@ class StreamServer(
             }
         }
         val began = System.currentTimeMillis()
-        val arrived = if (steering) handle.status().numPieces() else 0
         var told = 0L
-        var chased = false
         try {
             while (!handle.havePiece(piece) || isGone(piece)) {
                 if (closed) throw IOException("stream stopped")
-                if (steering && !chased && id == current && piece == atPiece && !isGone(piece) &&
-                    System.currentTimeMillis() - began > STRAGGLER_MS && handle.status().numPieces() - arrived >= 2) {
-                    chased = true
-                    chase(piece, id)
-                } else if (chased && id != current) { chased = false; letGo(id) }   // the reader went elsewhere
                 /* A wait long enough to be noticed says so, and says how the pieces are coming in -
                    once a second, and only from the read that is still wanted. Ten times a second kept
                    re-arming the page's own delay (js/ui/torrent.js holds a message back for 900ms), so
@@ -368,42 +362,8 @@ class StreamServer(
             // said about it goes away with it. The clear used to sit after the throw, so leaving a film
             // in the middle left "fetching this part…" on the page behind it.
             if (told > 0L) onStatus("")
-            if (chased) letGo(id)
         }
     }
-
-    /**
-     * The piece the picture needs next, stuck with a slow peer while the pieces around it pour in (#534). Measured on the
-     * bedroom TV at 4-9 MB/s: the fourth piece of the film waited 7.7s while fifty others arrived, and a piece fifteen
-     * seconds in waited 12.5s while 92 MB of the film arrived past it - the first picture came twelve seconds after the
-     * player opened, and stopped again soon after. libtorrent hands each block to one peer and asks another for it only
-     * when there is nothing else left to ask for; deadlines did not change that. So, for as long as the reader waits, the
-     * few pieces from it on are all that is wanted: every peer runs out of other work at once, and the stuck blocks are
-     * asked of all of them (libtorrent's end game) - the same focus that gets the opening in ([TorrentEngine.bufferStart]).
-     * The film's own priorities come back as they were the moment the piece is in, and [keepAhead] waits meanwhile.
-     */
-    private fun chase(piece: Int, id: Long): Unit = synchronized(chasing) {
-        val was = held ?: runCatching { handle.piecePriorities() }.getOrNull() ?: return
-        val focus = Array(was.size) { Priority.IGNORE }
-        for (p in piece until minOf(piece + CHASE_PIECES, media.lastPiece + 1))
-            if (!handle.havePiece(p) && !isGone(p)) focus[p] = Priority.SEVEN
-        if (runCatching { handle.prioritizePieces(focus) }.isFailure) return
-        pace(false)
-        held = was
-        chaser = id
-    }
-
-    private fun letGo(id: Long): Unit = synchronized(chasing) {
-        val was = held ?: return
-        if (chaser != id) return
-        held = null
-        for (p in was.indices) if (isGone(p)) was[p] = Priority.IGNORE     // given back meanwhile: never asked for again
-        runCatching { handle.prioritizePieces(was) }
-    }
-
-    private val chasing = Any()
-    @Volatile private var held: Array<Priority>? = null
-    private var chaser = -1L
 
     private fun mimeType(name: String) = when (name.substringAfterLast('.').lowercase()) {
         "mp4", "m4v" -> "video/mp4"
@@ -422,8 +382,7 @@ class StreamServer(
         fun aheadPieces(keep: Long, pieceLength: Long) = (keep / 2 / pieceLength).toInt().coerceAtLeast(MIN_WINDOW_PIECES)
         private val RANGE = Regex("bytes=(\\d*)-(\\d*)")
         private const val READ_AHEAD_PIECES = 12
-        private const val STRAGGLER_MS = 700L
-        private const val CHASE_PIECES = 4
+        private const val DEADLINE_PIECES = 8
         private const val WINDOW_BYTES = 64L * 1024 * 1024
         private const val MIN_WINDOW_PIECES = 16
         private const val MAX_WINDOW_PIECES = 96

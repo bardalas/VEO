@@ -111,14 +111,15 @@ object TorrentEngine {
                     .setInteger(settings_pack.int_types.hashing_threads.swigValue(), 2)
                     .setInteger(settings_pack.int_types.torrent_connect_boost.swigValue(), 100)
                     .setInteger(settings_pack.int_types.connections_limit.swigValue(), 400)
-                    // a slow peer is given up on sooner and its request handed to another; a longer queue keeps a fast peer busy
-                    .setInteger(settings_pack.int_types.request_timeout.swigValue(), 10)
-                    .setInteger(settings_pack.int_types.piece_timeout.swigValue(), 8)
+                    // A slow peer is given up on sooner and its request handed to another; a longer queue keeps a fast peer busy.
+                    // A block left with a slow peer is what the picture waits for (#534): 10s of it was measured, again and
+                    // again, while the pieces around it poured in.
+                    .setInteger(settings_pack.int_types.request_timeout.swigValue(), 3)
+                    .setInteger(settings_pack.int_types.piece_timeout.swigValue(), 3)
                     .setInteger(settings_pack.int_types.max_out_request_queue.swigValue(), 1000)
-                    // Every piece wanted can be in for a moment - the opening while the rest waits, the pieces chased while
-                    // the reader waits (StreamServer.chase), a film kept in part - and a torrent with nothing left to want
-                    // is finished, and drops every seed it is connected to: most of a film's swarm. Measured: 22 peers to 3,
-                    // then nothing at all for a minute while they were found again (#534).
+                    // Every piece wanted can be in for a moment - the opening while the rest waits, a film kept in part, a
+                    // focus on a few pieces - and a torrent with nothing left to want is finished, and drops every seed it is
+                    // connected to: most of a film's swarm. Measured: 22 peers to 3, then nothing at all for a minute (#534).
                     .setBoolean(settings_pack.bool_types.close_redundant_connections.swigValue(), false)
             )
             started = true
