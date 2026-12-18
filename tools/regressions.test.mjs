@@ -1030,7 +1030,16 @@ test('the player info bar is sized by screen (a phone much lower than a televisi
   assert.match(phone, /name="info_pad_v">6dp/);
   assert.match(tv, /name="info_pad_v">9dp/);
   assert.match(k, /private fun startNextFill\(\)/);
-  assert.match(k, /if \(ended && nextFill == null\) startNextFill\(\)/);
+  assert.match(k, /if \(nextFill == null && !nextDismissed\) startNextFill\(\)/);
+});
+
+test('the next episode counts down from the moment its card comes up, 8 seconds; Back stops it, a pause holds it (#536)', async () => {
+  const k = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/PlayerActivity.kt'), 'utf8');
+  assert.match(k, /private val NEXT_FILL_MS = 8_000L/);
+  assert.match(k, /if \(pos >= creditsFrom\(dur\)\) \{ if \(!nextDismissed && !nextOpen\) showNext\(\) \}\s+else \{ nextDismissed = false; if \(nextOpen\) hideNext\(\) \}/);
+  assert.doesNotMatch(k, /dur > 5 \* 60_000L && nextFill == null/);        // a jump back out of the credits stops a running count too
+  assert.match(k, /if \(code == KeyEvent\.KEYCODE_BACK\) \{ if \(down\) \{ nextDismissed = true; hideNext\(\) \}; return true \}/);
+  assert.match(k, /if \(playWhenReady\) nextFill\?\.resume\(\) else nextFill\?\.pause\(\)/);
   assert.doesNotMatch(k, /nextCount/);
 });
 
@@ -1722,14 +1731,15 @@ test('the programmes the channels broadcast: one name per programme, read a day 
   // a day's answer is believed for its own hours, the rest is kept
   assert.deepEqual(plain(g.mergeDay([[100, 1, 'a'], [300, 1, 'old'], [500, 1, 'b']], [[300, 1, 'c']], 200, 400)), [[100, 1, 'a'], [300, 1, 'c'], [500, 1, 'b']]);
 
-  guide = [3, 2, 1, 0].map(d => ({time: at(d, 8), time_to: at(d, 9), name: 'טרוטרו וזאזא', descr: `פרק ${70 - d}.`}));
+  // all in the past whatever the hour the suite runs at (today's 8 o'clock had not happened yet when it ran after midnight)
+  guide = [4, 3, 2, 1].map(d => ({time: at(d, 8), time_to: at(d, 9), name: 'טרוטרו וזאזא', descr: `פרק ${70 - d}.`}));
   assert.equal(await g.refreshGuide(), true);
   // only the channel with an archive that is not sport, a day each - today and the week back
   assert.ok(asked.length === 8 && asked.every(u => u.startsWith('epg:hop?date=')));
   const [p] = g.guideProgrammes();
   assert.equal(p.name, 'טרוטרו וזאזא');
   assert.equal(p.genre, 'kids');
-  assert.deepEqual(plain(p.eps.map(e => e.note)), ['|70|', '|69|', '|68|', '|67|']);
+  assert.deepEqual(plain(p.eps.map(e => e.note)), ['|69|', '|68|', '|67|', '|66|']);
   // nothing missing: nothing asked
   asked.length = 0;
   assert.equal(await g.refreshGuide(), false);

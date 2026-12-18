@@ -107,12 +107,12 @@ class PlayerActivity : AppCompatActivity() {
     /** The viewer put the card away (Back): it stays away until the end, unless they go back before it. */
     private var nextDismissed = false
     /**
-     * The button's fill, once this episode has ended: it runs for the time the viewer has to press the button, and when it is
-     * full the next episode starts by itself. Null while the episode has not ended (or the viewer has put the card away).
+     * The button's fill, from the moment the card comes up: it runs for the time the viewer has to press the button, and when it
+     * is full the next episode starts by itself. Null while the card is not counting (not up, or put away with Back).
      */
     private var nextFill: android.animation.ValueAnimator? = null
     /** How long the viewer has to press it before the next episode starts by itself. */
-    private val NEXT_FILL_MS = 10_000L
+    private val NEXT_FILL_MS = 8_000L
     /** Leaving for the next episode: this one counts as watched to the end, and its torrent is already let go. */
     private var toNext = false
     /** Live TV: the arrows walk the channel's guide in the banner. [walking] is that state, and
@@ -1133,27 +1133,28 @@ class PlayerActivity : AppCompatActivity() {
     private fun creditsFrom(dur: Long) = dur - (dur / 40).coerceIn(30_000L, 60_000L)
 
     // explicit type: it schedules itself. Once a second, while the episode plays: into its last stretch
-    // the card comes up, and a jump back out of it puts the card away again.
+    // the card comes up and counts down, and a jump back out of it puts the card away again - countdown and all.
     private val watchEnd: Runnable = Runnable {
         val p = player ?: return@Runnable                  // released: onStart starts it again
         val dur = p.duration
-        if (dur > 5 * 60_000L && nextFill == null) {
+        if (dur > 5 * 60_000L) {
             val pos = p.currentPosition
-            if (pos >= creditsFrom(dur)) { if (!nextDismissed) showNext(ended = false) }
-            else { nextDismissed = false; hideNext() }
+            if (pos >= creditsFrom(dur)) { if (!nextDismissed && !nextOpen) showNext() }
+            else { nextDismissed = false; if (nextOpen) hideNext() }
         }
         handler.postDelayed(watchEnd, 1_000)
     }
 
     private val nextOpen get() = findViewById<View>(R.id.nextbox).visibility == View.VISIBLE
 
-    /** The card: what comes next, and the button that plays it. Once the episode has ended it counts
-     *  down and goes by itself - a viewer who watched to the end wants the next one. */
-    private fun showNext(ended: Boolean) {
+    /** The card: what comes next, and the button that plays it. It counts down from the moment it comes up, as the
+     *  credits start, and the next episode goes by itself (#536): OK plays it at once, Back stops the count and the episode
+     *  plays to its end. One that ends with the card put away offers the next one without counting. */
+    private fun showNext() {
         if (toNext) return
         val box = findViewById<View>(R.id.nextbox)
         findViewById<TextView>(R.id.nextName).text = nextMeta?.optString("nextName").orEmpty()
-        if (ended && nextFill == null) startNextFill()
+        if (nextFill == null && !nextDismissed) startNextFill()
         paintNext()
         box.setOnClickListener { goNext() }
         if (box.visibility != View.VISIBLE) {
@@ -1173,8 +1174,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * The episode has ended: the button fills from the side the writing starts at, over the time the viewer has to press it -
-     * and when it is full the next episode starts. (It used to count a number down inside it; a bar that fills says the same
+     * The count: the button fills from the side the writing starts at, over the time the viewer has to press it -
+     * and when it is full the next episode starts. A pause holds it. (It used to count a number down inside it; a bar that fills says the same
      * thing without having to be read.) The fill is a darker accent over a pale track, so the one colour of writing reads on both.
      */
     private fun startNextFill() {
@@ -1356,9 +1357,12 @@ class PlayerActivity : AppCompatActivity() {
                         // sound with no picture - the radio: its mark where the picture would be (#477)
                         if (!tracks.isEmpty) showSoundArt(tracks.groups.none { g -> g.type == C.TRACK_TYPE_VIDEO })
                     }
-                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = showPaused(!playWhenReady)
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        showPaused(!playWhenReady)
+                        if (playWhenReady) nextFill?.resume() else nextFill?.pause()     // a pause holds the count (#536)
+                    }
                     override fun onPlaybackStateChanged(state: Int) {
-                        if (state == Player.STATE_ENDED && nextVid.isNotEmpty() && !live) showNext(ended = true)
+                        if (state == Player.STATE_ENDED && nextVid.isNotEmpty() && !live) showNext()
                         // a stretch of the archive ran out: on from where it ended (the live edge, if that is the present)
                         if (state == Player.STATE_ENDED && live) catchUp?.let { c -> handler.post { playAt(c.to * 1000) } }
                         if (live && state == Player.STATE_BUFFERING && !liveReady) {
