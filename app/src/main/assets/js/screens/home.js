@@ -36,7 +36,8 @@ export const GENRE_ROWS = {
 /** A row of the recommendation engine (data/trending.js): [row] of [type] ('movie', 'series' or 'all'). */
 const trend = (row, type, title) => ({a: TREND_ADDON, c: {type: type === 'all' ? 'movie' : type, id: `trend.${row}.${type}`}, title: tr(title), notype: true,
   // Netflix's top 10 is a list in its order, and the documentaries a subject of their own: both whole, whatever the rows above hold
-  whole: row === 'nfxil' || row === 'docs'});
+  whole: row === 'nfxil' || row === 'docs',
+  sparse: row === 'il' || row === 'ilnow'});                // only titles proven to play (#531): next to none yet, no row
 
 export function typeRows(type){
   const rows = [];

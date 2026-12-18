@@ -10,9 +10,10 @@
    in the top 10s and a little of the profile's own taste. A title with no source and on none of the viewer's services
    is not shown: a recommendation that cannot be played is no recommendation. The pool is built once a day and kept. */
 import {fetchText, postText} from '../core/bridge.js';
+import {settings} from '../core/settings.js';
 import {store} from '../core/store.js';
 import {addons, catalogAll} from './addons.js';
-import {avail, availKnown, hasSources, isNoSrc, setAvail} from './availability.js';
+import {avail, availKnown, hasSources, isNoSrc, prove, proven, setAvail} from './availability.js';
 import {svcOf} from './services.js';
 import {tasteFor} from './taste.js';
 
@@ -191,8 +192,11 @@ export function score(x){
 /* ---------- playable only ---------- */
 
 const keyOf = x => `${x.type}:${x.id}`;
-/** On one of the viewer's services, or known to have a source - or not yet known (asked below): never known empty. */
-const playable = x => svcOf(x.id).length > 0 || !isNoSrc(avail[keyOf(x)]);
+/** On one of the viewer's services, or known to have a source - or not yet known (asked below): never known empty.
+    An Israeli title has to be known to have one (#531): of those, most have none, and a row of them shown until each
+    was disproved was a row of titles that do not play. (With "dimmed" chosen in Settings they are all shown, as before.) */
+const proveFirst = x => x.il && settings.nosrc === 'hide';
+const playable = x => svcOf(x.id).length > 0 || (proveFirst(x) ? proven(keyOf(x)) : !isNoSrc(avail[keyOf(x)]));
 let asking = false;
 /** Ask the stream add-ons about the best titles not yet known - a few at a time, in the background - so a title found
     empty leaves the rows from the next drawing on (and from this one: data-avail on its card). */
@@ -235,7 +239,8 @@ export async function trendCatalog(id){
   const all = (await trendPool()).filter(x => type === 'all' || x.type === type);
   const ranked = all.map(x => [score(x), x]).sort((a, b) => b[0] - a[0]).map(([, x]) => x);
   const chosen = pick(ranked);
-  askAbout(chosen.slice(0, 40));
+  askAbout(chosen.filter(x => !proveFirst(x)).slice(0, 40));
+  prove(chosen.filter(x => proveFirst(x) && !svcOf(x.id).length).map(keyOf));
   return {metas: chosen.filter(playable).slice(0, 40).map(META)};
 }
 export const TREND_ID = 'org.veo.trend';

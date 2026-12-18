@@ -3,6 +3,8 @@ import {$, getJSON} from '../core/dom.js';
 import {settings} from '../core/settings.js';
 import {store} from '../core/store.js';
 import {addons} from './addons.js';
+import {prove, proven} from './availability.js';
+import {svcOf} from './services.js';
 import {TREND_ADDON} from './trending.js';
 import {WDAPI, wdMetas} from './hebrew.js';
 import {catalogName} from './names.js';
@@ -21,14 +23,23 @@ export async function localCatalog(id){
   const c = LOCAL_CATALOGS.find(x => x.id === id);
   if(!c) return {metas: []};
   const cached = store.get('cat:' + id, null);
-  if(cached && Date.now() - cached.at < 864e5) return {metas: cached.metas};
+  if(cached && Date.now() - cached.at < 864e5) return {metas: withSource(cached.metas)};
   const query = `haswbstatement:${c.filter} ${c.extra ? `haswbstatement:${c.extra} ` : ''}haswbstatement:P364=${c.lang} haswbstatement:${c.countries.map(x => 'P495=' + x).join('|')} haswbstatement:P345`;
   const s = await getJSON(`${WDAPI}action=query&list=search&srlimit=100&srprop=&srsort=${c.sort}&srsearch=${encodeURIComponent(query)}`);
   let metas = await wdMetas((s.query?.search || []).map(r => r.title), c.type);
   if(c.sort === 'create_timestamp_desc') metas = metas.filter(m => m.releaseInfo).sort((a, b) => b.releaseInfo.localeCompare(a.releaseInfo));
   metas = metas.slice(0, 60);
   if(metas.length) store.set('cat:' + id, {at: Date.now(), metas});
-  return {metas};
+  return {metas: withSource(metas)};
+}
+/** Of Wikidata's lists, where most titles were never put anywhere: the ones known to have a source, or on a service of
+    the viewer's. The rest are asked about behind the screen and join when one is found (#531). With "dimmed" chosen in
+    Settings, all of them, as before. */
+function withSource(metas){
+  if(settings.nosrc !== 'hide') return metas;
+  const key = m => `${m.type}:${m.id}`;
+  prove(metas.filter(m => !svcOf(m.id).length).map(key));
+  return metas.filter(m => svcOf(m.id).length || proven(key(m)));
 }
 export const LOCAL_ADDON = {url: 'local:booth', local: localCatalog, manifest: {id: 'org.booth.catalogs', name: 'Booth', version: '1', resources: ['catalog'],
   types: ['movie', 'series'], catalogs: LOCAL_CATALOGS.map(({id, type, name}) => ({id, type, name}))}};
@@ -77,7 +88,8 @@ export function rowsFor(cat){
     const [aid, cid, extra, title] = spec;
     if(aid === TREND){
       const type = cid.split('.')[2];
-      out.push({a: TREND_ADDON, c: {type: type === 'all' ? 'movie' : type, id: cid}, title: tr(title), notype: true});
+      // an Israeli row holds only titles proven to play (#531): with next to none yet, it is not shown
+      out.push({a: TREND_ADDON, c: {type: type === 'all' ? 'movie' : type, id: cid}, title: tr(title), notype: true, sparse: /^trend\.il/.test(cid)});
       continue;
     }
     const a = addons.find(x => x.manifest.id === aid);

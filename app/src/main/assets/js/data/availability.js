@@ -58,15 +58,40 @@ export function queueAvail(keys){
   for(const k of fresh) availPending.add(k);
   if(!availBusy) availFlush();
 }
+/* ---------- proven first (#531) ---------- */
+/* Most catalogues list what people watch, and nearly all of it has a source: a title is shown, and leaves if it turns
+   out to have none. The Israeli lists are the other way round - most of what they name was never put anywhere - so a
+   title of theirs is shown only once a source was found for it (data/trending.js, data/catalogs.js). The asking is done
+   here, behind whatever screen is open, and the screen is told when it found something ('veo:proven', app.js). */
+/** Known to have a source - when last asked: an old yes stands while it is asked again. */
+export const proven = k => !!avail[k]?.[0];
+const proving = new Set();
+/** Ask about [keys] in the background. Unlike the posters' own asking, this is not counted against a screen and not
+    dropped when the screen changes: these titles are not on any screen until they are answered. */
+export function prove(keys){
+  for(const k of keys) if(!availKnown(k)) proving.add(k);
+  if(proving.size && !availBusy) availFlush();
+}
+/** How many newly proven titles are worth telling the screen about before the asking is over. */
+const TELL_AFTER = 12;
 export async function availFlush(){
   availBusy = true;
-  while(availPending.size){
-    const batch = [...availPending].slice(0, 2);          // gentle on the stream add-on, and on the device
-    batch.forEach(k => availPending.delete(k));
-    await Promise.all(batch.map(async k => { const ok = await hasSources(k); if(ok !== null) setAvail(k, ok); }));
+  let found = 0;
+  const tell = () => { if(found){ found = 0; dispatchEvent(new CustomEvent('veo:proven')); } };
+  while(availPending.size || proving.size){
+    const from = availPending.size ? availPending : proving;   // what is on screen first
+    const batch = [...from].slice(0, 2);                  // gentle on the stream add-on, and on the device
+    batch.forEach(k => from.delete(k));
+    await Promise.all(batch.map(async k => {
+      const was = proven(k), ok = await hasSources(k);
+      if(ok !== null) setAvail(k, ok);
+      if(ok && !was && from === proving) found++;
+    }));
+    if(found >= TELL_AFTER) tell();
     await new Promise(r => setTimeout(r, 300));
   }
   availBusy = false;
+  tell();
 }
 export const availObserver = new IntersectionObserver(entries => {
   const keys = [];

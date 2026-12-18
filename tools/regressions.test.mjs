@@ -766,6 +766,31 @@ test('the download follows the connection being read, not an abandoned one neare
   assert.match(eng, /internal val RESTORE = Priority\.FOUR/);
 });
 
+test('an Israeli title is on the board only once it is known to play; the rest are asked about behind the screen (#531)', async () => {
+  const av = await readFile(path.join(assets, 'js/data/availability.js'), 'utf8');
+  const tr = await readFile(path.join(assets, 'js/data/trending.js'), 'utf8');
+  const cat = await readFile(path.join(assets, 'js/data/catalogs.js'), 'utf8');
+  const home = await readFile(path.join(assets, 'js/screens/home.js'), 'utf8');
+  const app = await readFile(path.join(assets, 'js/app.js'), 'utf8');
+  // proven = a source was found; the asking is not tied to a screen, and what is on screen is asked first
+  assert.match(av, /export const proven = k => !!avail\[k\]\?\.\[0\]/);
+  assert.match(av, /const from = availPending\.size \? availPending : proving/);
+  assert.match(av, /dispatchEvent\(new CustomEvent\('veo:proven'\)\)/);
+  // the engine's Israeli rows: proven or on a service - unless the viewer chose to see titles with no source dimmed
+  assert.match(tr, /const proveFirst = x => x\.il && settings\.nosrc === 'hide'/);
+  assert.match(tr, /proveFirst\(x\) \? proven\(keyOf\(x\)\) : !isNoSrc\(avail\[keyOf\(x\)\]\)/);
+  assert.match(tr, /prove\(chosen\.filter\(x => proveFirst\(x\) && !svcOf\(x\.id\)\.length\)\.map\(keyOf\)\)/);
+  // Wikidata's lists the same way, fresh and cached
+  assert.match(cat, /return \{metas: withSource\(metas\)\}/);
+  assert.match(cat, /return \{metas: withSource\(cached\.metas\)\}/);
+  assert.match(cat, /return metas\.filter\(m => svcOf\(m\.id\)\.length \|\| proven\(key\(m\)\)\)/);
+  // a row with next to nothing proven yet is not shown
+  assert.match(cat, /sparse: \/\^trend\\\.il\/\.test\(cid\)/);
+  assert.match(home, /sparse: row === 'il' \|\| row === 'ilnow'/);
+  // found later: the screen is redrawn when the viewer is not in the middle of it, and is old news otherwise
+  assert.match(app, /addEventListener\('veo:proven', \(\) => \{\s+lastPaint = 0;/);
+});
+
 test('a source that did not answer is shown only when nothing playable was found (#228)', async () => {
   const src = await readFile(path.join(assets, 'js/ui/sources.js'), 'utf8');
   assert.match(src, /const failure = errors\.length && !best \?/);
@@ -1298,12 +1323,14 @@ test('recommendations: an engine of what is new and interesting now, from every 
     t('tt6', {type: 'movie', meter: 50, nfxIL: 1}),
     t('tt7', {il: true, meter: 0}),
   ]};
-  const avail = {'series:tt5': [false, now, 2]};
+  const avail = {'series:tt5': [false, now, 2], 'series:tt7': [true, now, 0]};      // an Israeli title shows once proven (#531)
   const tr = await mini('data/trending.js', {
     'core/bridge.js': {fetchText: async () => '', postText: async () => '{}'},
+    'core/settings.js': {settings: {nosrc: 'hide'}},
     'core/store.js': {store},
     'data/addons.js': {addons: [], catalogAll: async () => ({metas: []})},
-    'data/availability.js': {avail, availKnown: () => true, hasSources: async () => null, isNoSrc: e => e && !e[0] && e[2] >= 2, setAvail() {}},
+    'data/availability.js': {avail, availKnown: () => true, hasSources: async () => null, isNoSrc: e => e && !e[0] && e[2] >= 2, setAvail() {},
+      prove() {}, proven: k => !!avail[k]?.[0]},
     'data/services.js': {svcOf: () => []},
     'data/taste.js': {tasteFor: () => 0},
   }, {Date: {now: () => now, UTC: Date.UTC}, Math, JSON, Promise, Object, Number, String, Set, Map, setTimeout});
@@ -1315,6 +1342,8 @@ test('recommendations: an engine of what is new and interesting now, from every 
   assert.deepEqual(await ids('trend.docs.all'), ['tt3']);
   assert.deepEqual(await ids('trend.nfxil.all'), ['tt6', 'tt3']);                 // the top 10 in its order
   assert.deepEqual(await ids('trend.ilnow.all'), ['tt7']);
+  delete avail['series:tt7'];
+  assert.deepEqual(await ids('trend.ilnow.all'), []);                               // not yet known to play: not on the board
   assert.ok(!(await ids('trend.new.all')).includes('tt4'));                      // "new and hot" wants a decent title
   const page = '<td class="title" data-uia="top10-table-row-title"><span class="rank">01</span><button>Nobody Wants This: Season 3</button></td>'
     + '<td class="title" data-uia="top10-table-row-title"><span class="rank">02</span><button>TYSON: Limited Series</button></td>'

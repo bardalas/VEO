@@ -45,6 +45,7 @@ import './ui/suggest.js';                           // the titles the words coul
 import {viewReport} from './ui/report.js';
 import {checkUpdate} from './ui/update.js';
 import './ui/tvnav.js';
+import {openCard} from './ui/tvnav.js';
 import './ui/torrent.js';
 import './ui/player.js';
 import './ui/sources.js';
@@ -195,6 +196,14 @@ addEventListener('veo:kidsout', e => {
   for(const id of e.detail) document.querySelectorAll(`#app .poster[data-id="${CSS.escape(id)}"]`).forEach(p => p.remove());
   const [, r, , id] = location.hash.split('/').map(decodeURIComponent);
   if(r === 'detail' && e.detail.includes(id)) location.hash = '#/';   // and its page, if it is open
+});
+/* Titles found to have a source after their row was drawn without them (data/availability.js, #531): the screen is
+   old news. It is drawn again at once only when the viewer is not in the middle of it - on the menu, or nowhere; a
+   viewer who is gets it the next time the screen is drawn. */
+addEventListener('veo:proven', () => {
+  lastPaint = 0;
+  const at = document.activeElement;
+  if(!needsPicker() && !openCard() && (!at || at === document.body || at.closest('#rail'))) route();
 });
 /* No connection: one bar at the bottom instead of a screenful of errors; the screen reloads by itself
    as soon as the line is back. */
