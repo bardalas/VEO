@@ -801,7 +801,8 @@ test("a film arrives at the storage's pace, and one larger than the device's roo
   assert.match(srv, /if \(!have\.getBit\(p\)\) \{ if \(p in head until to\) coming\+\+; if \(isGone\(p\)\) synchronized\(gone\) \{ gone\.clear\(p\) \} \}/);
   assert.doesNotMatch(srv, /gone\.clear\(\)/);
   // and nobody is sent a piece that is no longer there
-  assert.match(eng, /sharing\(keep == 0L\)/);
+  assert.match(eng, /sharing\(true\)/);                                                     // a film shares until a piece of it is given back
+  assert.match(srv, /if \(synchronized\(gone\) \{ gone\.isEmpty \}\) runCatching \{ TorrentEngine\.sharing\(false\) \}[^\n]*\s+if \(file != null && Holes\.free/);
   assert.match(eng, /setInteger\(SLOTS, if \(on\) slots else 0\)\.setInteger\(FAST, if \(on\) fast else 0\)/);
   assert.match(holes, /System\.loadLibrary\("veoholes"\)/);
   assert.match(c, /Java_com_veo_player_Holes_punch/); assert.match(c, /FALLOC_FL_PUNCH_HOLE \| FALLOC_FL_KEEP_SIZE/);

@@ -268,6 +268,7 @@ class StreamServer(
         val end = minOf(media.size, media.pieceEnd(p))
         val file = holes ?: runCatching { ParcelFileDescriptor.open(media.file, ParcelFileDescriptor.MODE_READ_WRITE) }
             .getOrNull()?.also { holes = it }
+        if (synchronized(gone) { gone.isEmpty }) runCatching { TorrentEngine.sharing(false) }   // nobody may ask for it from now on
         if (file != null && Holes.free(file, start, end - start)) synchronized(gone) { gone.set(p) }
         else sliding = false
     }
@@ -291,8 +292,9 @@ class StreamServer(
     private val ahead = aheadPieces(keep, media.pieceLength)
     /** How many pieces of the film are held at most. */
     private val budget = maxOf((keep / media.pieceLength).toInt(), ahead + 8)
-    /** The pieces never given back: the opening and the end. */
-    private val pinnedHead = media.pieceAt(minOf(media.size, PINNED_HEAD_BYTES) - 1)
+    /** The pieces never given back: the opening - so "from the start" plays at once, and its minute or so hides the check
+     *  that going on from there needs - and the end. */
+    private val pinnedHead = media.pieceAt(minOf(media.size, PINNED_HEAD_BYTES, maxOf(4L shl 20, keep / 8)) - 1)
     private val pinnedTail = media.pieceAt(maxOf(0L, media.size - PINNED_TAIL_BYTES))
     /** The stretch wanted (from, until exclusive): as the engine left it when the start was in. [keepAhead]'s thread alone. */
     private var keepFrom = media.firstPiece
@@ -383,7 +385,7 @@ class StreamServer(
         private const val MAX_WINDOW_PIECES = 96
         private const val AHEAD_EVERY_MS = 500L
         private const val PACED_BYTES_PER_SEC = 3 * 1024 * 1024
-        private const val PINNED_HEAD_BYTES = 4L * 1024 * 1024
+        private const val PINNED_HEAD_BYTES = 64L * 1024 * 1024
         private const val PINNED_TAIL_BYTES = 8L * 1024 * 1024
     }
 }

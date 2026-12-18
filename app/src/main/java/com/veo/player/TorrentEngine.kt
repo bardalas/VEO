@@ -70,11 +70,12 @@ object TorrentEngine {
     private const val LEAST_KEPT = 192L * 1024 * 1024
 
     /**
-     * Whether other people are given pieces of this film. Of a film kept only in part they are not: libtorrent goes on
-     * believing it has the pieces that were given back to the storage, and would answer a request for one with a stretch
-     * of nothing - which the peer finds out, and then refuses this device as a liar, for downloading as well.
+     * Whether other people are given pieces of this film. Not once a piece was given back to the storage (StreamServer
+     * calls this then): libtorrent goes on believing it has it, and would answer a request for it with a stretch of
+     * nothing - which the peer finds out, and then refuses this device as a liar, for downloading as well. Until then it
+     * shares like any film, so the start - where a peer that is given something gives back - is not slowed down.
      */
-    private fun sharing(on: Boolean) {
+    internal fun sharing(on: Boolean) {
         val now = session.settings()
         if (slots < 0) { slots = now.getInteger(SLOTS); fast = now.getInteger(FAST) }
         session.applySettings(SettingsPack().setInteger(SLOTS, if (on) slots else 0).setInteger(FAST, if (on) fast else 0))
@@ -105,6 +106,9 @@ object TorrentEngine {
                     .setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
                     .setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
                     .setInteger(settings_pack.int_types.connection_speed.swigValue(), 200)
+                    // a film kept in part is checked again when the viewer goes back past what is kept (StreamServer.restore):
+                    // two threads hash it, on boxes whose four cores have nothing else to do while the picture waits
+                    .setInteger(settings_pack.int_types.hashing_threads.swigValue(), 2)
                     .setInteger(settings_pack.int_types.torrent_connect_boost.swigValue(), 100)
                     .setInteger(settings_pack.int_types.connections_limit.swigValue(), 400)
                     // a slow peer is given up on sooner and its request handed to another; a longer queue keeps a fast peer busy
@@ -173,7 +177,7 @@ object TorrentEngine {
                 // A film the device has no room for is kept in part: it used to be wanted whole all the same, and filled
                 // the device while it played (#529). 0 is a film that fits, kept whole as ever.
                 val keep = room(context).takeIf { it < media.size && Holes.ok } ?: 0L
-                sharing(keep == 0L)
+                sharing(true)
                 bufferStart(handle, media, ti.numPieces(), keep, ::superseded, onStatus)
                 if (superseded()) return@Thread
 
