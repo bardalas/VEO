@@ -1799,3 +1799,12 @@ test("whatever moves the remote, the control it lands on is brought onto the scr
   const nav = await readFile(path.join(assets, 'js/ui/tvnav.js'), 'utf8');
   assert.match(nav, /addEventListener\('focusin', e => \{[\s\S]*?r\.bottom < 0 \|\| r\.top > innerHeight\)\) focusItem\(el\)/);
 });
+
+test('Back finds the place again: home is one address, and leaving through the menu keeps the card the remote was on (#538)', async () => {
+  const m = await readFile(path.join(assets, 'js/core/screenmem.js'), 'utf8');
+  assert.match(m, /const norm = h => \(!h \|\| h === '#'\) \? '#\/' : h;/);
+  assert.match(m, /screenMem\.get\(norm\(location\.hash\)\)/);
+  assert.match(m, /memHash = norm\(location\.hash\);\s+lastCard = null;/);
+  assert.doesNotMatch(m, /screenMem\.get\(location\.hash\)/);
+  assert.match(m, /document\.activeElement\?\.closest\?\.\('\.poster, \.epcard, \.chmain'\) \|\| \(lastCard\?\.isConnected \? lastCard : null\)/);
+});

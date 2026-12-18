@@ -3,29 +3,37 @@ import {isTvLayout} from './settings.js';
 import {focusItem} from '../ui/tvnav.js';
 
 export const screenMem = new Map();
-export let memHash = location.hash;
+/** One name for home (#538): the app starts at no hash at all, and Back comes home to "#/" - the place was kept under
+    the one and looked for under the other, so coming back from the first title opened landed at the top. */
+const norm = h => (!h || h === '#') ? '#/' : h;
+export let memHash = norm(location.hash);
+/** The last card the remote stood on, on this screen: a viewer who goes on through the menu (to Favourites, say) has
+    the menu focused when the screen is left, and the card they were on is what Back should find again (#538). */
+let lastCard = null;
+addEventListener('focusin', e => { const c = e.target?.closest?.('.poster, .epcard, .chmain'); if(c) lastCard = c; });
 /** The title the viewer went into, so that coming back out lands on it rather than at the top. */
 export let lastOpened = null;
 
 /** A title was opened from a list: coming back out lands on it, not at the top of the screen. */
-export function noteOpened(hash, id){ lastOpened = {hash, id}; }
+export function noteOpened(hash, id){ lastOpened = {hash: norm(hash), id}; }
 /** A screen changed its own address without going anywhere (a tab, by replaceState): where it is remembered moves with
     it, or coming back would look for the place under the address it had before (#508). */
-export function noteHash(hash){ memHash = hash; }
+export function noteHash(hash){ memHash = norm(hash); }
 export function rememberScreen(){
-  const card = document.activeElement?.closest?.('.poster, .epcard, .chmain');
+  const card = document.activeElement?.closest?.('.poster, .epcard, .chmain') || (lastCard?.isConnected ? lastCard : null);
   const opened = lastOpened?.hash === memHash ? lastOpened.id : null;
   // the row it was in too: the same title can stand in two rows (the source wheel and a row below it)
   // a card is known by its id, or - a broadcaster's programme has none - by where it leads (#499)
   screenMem.set(memHash, {y: scrollY, id: card?.dataset.id || opened, href: card?.dataset.id ? '' : card?.getAttribute('href') || '',
     strip: card?.closest('.strip')?.id || ''});
-  memHash = location.hash;
+  memHash = norm(location.hash);
+  lastCard = null;
 }
 /** How long the title is looked for only in the row it was in, before anywhere on the screen will do:
     a row of several sources is drawn after FIRST_PAINT_MS (ui/rows.js), so a little more than that. */
 const STRIP_WAIT_MS = 3000;
 export function restoreScreen(){
-  const mem = screenMem.get(location.hash);
+  const mem = screenMem.get(norm(location.hash));
   if(!mem || (!mem.y && !mem.id && !mem.href)){ scrollTo(0, 0); return; }
   // The rows of a screen come back one answer at a time, and the one the viewer was on may be the last
   // of them - so the place is looked for until it is there (about ten seconds), and given up the moment
