@@ -44,9 +44,13 @@ export function tasteFor(genres){
 }
 /** Whether anything has been learnt yet: with nothing, there is nothing to suggest from. */
 export const hasTaste = () => Object.keys(taste.g).length > 0;
-/** The titles a "Because you watched" row can be about: the latest played or saved, newest first - in a kids
-    profile only its own (a profile made a kids one keeps what it learnt before, but does not name it). */
-export const becauseTitles = type => taste.last.filter(x => (!type || x.type === type) && (!kidsOn() || kidsOwn(x.id)));
+/** The titles a "Because you watched" row can be about: the latest really watched - five minutes of it, or to its
+    end - newest first (#537). A play is noted the moment a source is chosen and a favourite counts as much, so a title
+    only opened and saved, or started and left at once, was named as watched. In a kids profile only its own (a profile
+    made a kids one keeps what it learnt before, but does not name it). */
+const WATCHED_S = 300;
+const watched = id => Object.values(progress).some(x => x.metaId === id && (x.done || x.t >= WATCHED_S));
+export const becauseTitles = type => taste.last.filter(x => (!type || x.type === type) && (!kidsOn() || kidsOwn(x.id)) && watched(x.id));
 /** The history was cleared: what was watched is forgotten here too (what the profile likes is not). */
 export function forgetWatched(){
   taste.last = [];
