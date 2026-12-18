@@ -337,6 +337,20 @@ test('the player names each remote key once: a second branch for a key is never 
   assert.deepEqual(twice, [], `keys handled by more than one branch of dispatchKeyEvent's when: ${twice.join(', ')}`);
 });
 
+test('a transport key never leaves the app, and the player asks for the sound (#527)', async () => {
+  const dir = path.join(repo, 'app/src/main/java/com/veo/player');
+  const player = await readFile(path.join(dir, 'PlayerActivity.kt'), 'utf8');
+  const main = await readFile(path.join(dir, 'MainActivity.kt'), 'utf8');
+  // both screens end their key handling by keeping the transport keys: let go, Android hands them to another app's media session
+  assert.match(player, /override fun dispatchKeyEvent\(event: KeyEvent\): Boolean = keys\(event\) \|\| transportKey\(event\.keyCode\)/);
+  assert.match(main, /return super\.dispatchKeyEvent\(event\) \|\| transportKey\(event\.keyCode\)/);
+  const keys = main.slice(main.indexOf('internal fun transportKey'));
+  for(const k of ['PLAY', 'PAUSE', 'PLAY_PAUSE', 'STOP', 'NEXT', 'PREVIOUS', 'REWIND', 'FAST_FORWARD'])
+    assert.ok(keys.includes(`KEYCODE_MEDIA_${k},`) || keys.includes(`KEYCODE_MEDIA_${k} `), `transportKey leaves out MEDIA_${k}`);
+  // audio focus: a music app left running is told to stop when a film starts
+  assert.match(player, /setAudioAttributes\(androidx\.media3\.common\.AudioAttributes\.DEFAULT, true\)/);
+});
+
 
 /* ---------- machine translation into Hebrew (#96 #97 #98 #99) ---------- */
 // A small loader for modules with few dependencies: real source for what is under test, stubs for the rest.
