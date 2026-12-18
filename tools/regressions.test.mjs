@@ -1799,3 +1799,9 @@ test("whatever moves the remote, the control it lands on is brought onto the scr
   const nav = await readFile(path.join(assets, 'js/ui/tvnav.js'), 'utf8');
   assert.match(nav, /addEventListener\('focusin', e => \{[\s\S]*?r\.bottom < 0 \|\| r\.top > innerHeight\)\) focusItem\(el\)/);
 });
+
+test("a film's fast-forward and rewind keys move it ten seconds through the arrows' aim, never to its start (#539)", async () => {
+  const k = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/PlayerActivity.kt'), 'utf8');
+  assert.match(k, /if \(!live\) \{[^}]*?handler\.removeCallbacks\(commitScrub\)\s+if \(event\.repeatCount == 0\) \{ seekHoldStart = [^\n]*nudgeScrub\(dir \* 10_000L\) \}\s+else \{ val st = heldStep\(\); if \(st > 0\) nudgeScrub\(dir \* st\) \}\s+repost\(commitScrub, 700\)/);
+  assert.match(k, /KeyEvent\.KEYCODE_MEDIA_PLAY -> true; KeyEvent\.KEYCODE_MEDIA_PAUSE -> false; else -> !it\.playWhenReady/);
+});

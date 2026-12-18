@@ -2818,7 +2818,8 @@ class PlayerActivity : AppCompatActivity() {
         when (code) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY -> {
                 player?.let {
-                    it.playWhenReady = !it.playWhenReady
+                    // Play plays and Pause pauses; only the one key that is both turns it over (#539)
+                    it.playWhenReady = when (code) { KeyEvent.KEYCODE_MEDIA_PLAY -> true; KeyEvent.KEYCODE_MEDIA_PAUSE -> false; else -> !it.playWhenReady }
                     if (live) showMessage(if (it.playWhenReady) "ממשיך" else "מושהה", if (it.playWhenReady) 2_000 else 0)
                     else showBanner()
                 }
@@ -2827,6 +2828,15 @@ class PlayerActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_BACK -> if (walking) { walking = false; walkAt = null; showBanner(); return true }
             KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (!controls) {
                 val dir = if (code == KeyEvent.KEYCODE_MEDIA_REWIND) -1 else 1
+                if (!live) {
+                    // A film: the arrows' aim, ten seconds a press and a growing step while held, and one seek once the
+                    // presses stop (#539). seekBy is live TV's clock: forward "into the present" took a film to its start.
+                    handler.removeCallbacks(commitScrub)
+                    if (event.repeatCount == 0) { seekHoldStart = android.os.SystemClock.uptimeMillis(); lastHeldStep = 0L; nudgeScrub(dir * 10_000L) }
+                    else { val st = heldStep(); if (st > 0) nudgeScrub(dir * st) }
+                    repost(commitScrub, 700)
+                    return true
+                }
                 if (event.repeatCount == 0) { seekHoldStart = android.os.SystemClock.uptimeMillis(); lastHeldStep = 0L; seekBy(dir, false) }
                 else if (live) {
                     // held on live TV: the same smooth run as the arrows; it ends itself a moment after the key goes quiet
