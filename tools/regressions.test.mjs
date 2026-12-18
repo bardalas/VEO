@@ -762,8 +762,52 @@ test('the download follows the connection being read, not an abandoned one neare
   assert.doesNotMatch(srv, /positions\.values\.minOrNull\(\)/);                         // after a resume that was the read of the opening the player had left
   assert.match(srv, /current = id\s+while \(pos <= end\)/);                              // the newest connection to start reading steers
   assert.match(srv, /val steering = id == current/);                                     // an older one only waits: its wait is no jump back
-  assert.match(srv, /handle\.resetPieceDeadline\(p\)\s+runCatching \{ handle\.piecePriority\(p, TorrentEngine\.RESTORE\) \}/); // the window left behind is let go
+  assert.match(srv, /handle\.resetPieceDeadline\(p\)\s+val wanted = [^\n]+\s+runCatching \{ handle\.piecePriority\(p, if \(wanted\) TorrentEngine\.RESTORE else Priority\.IGNORE\) \}/); // the window left behind is let go
   assert.match(eng, /internal val RESTORE = Priority\.FOUR/);
+});
+
+test("a film arrives at the storage's pace, and one larger than the device's room is kept in part, never refused (#529)", async () => {
+  const srv = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/StreamServer.kt'), 'utf8');
+  const eng = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/TorrentEngine.kt'), 'utf8');
+  const holes = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/Holes.kt'), 'utf8');
+  const c = await readFile(path.join(repo, 'tools/native/veoholes.c'), 'utf8');
+  const src = await readFile(path.join(assets, 'js/ui/sources.js'), 'utf8');
+  const i18n = await readFile(path.join(assets, 'js/i18n.js'), 'utf8');
+  // the window ahead of the reader in: paced; less than half of it in front of the reader, or a jump: full speed again
+  assert.match(srv, /if \(gap == until\) pace\(true\) else if \(gap - head < \(until - head\) \/ 2\) pace\(false\)/);
+  assert.match(srv, /if \(jumped\) \{ runCatching \{ handle\.clearPieceDeadlines\(\) \}; pace\(false\) \}/);
+  assert.match(srv, /handle\.setDownloadLimit\(if \(on\) PACED_BYTES_PER_SEC else 0\)/);   // this torrent's own limit, not the session's
+  // no film is refused for its size: nothing says "no room", in the engine or on the page
+  assert.doesNotMatch(eng, /e:space/); assert.doesNotMatch(i18n, /tor\.err\.space/); assert.doesNotMatch(src, /torrentRoom/);
+  // one the device has no room for is kept in part: a stretch that moves with the reader, nothing asked for past it
+  assert.match(eng, /val keep = room\(context\)\.takeIf \{ it < media\.size && Holes\.ok \} \?: 0L/);
+  assert.match(eng, /StreamServer\(handle, media, keep, onStatus\)/);
+  assert.match(eng, /filmPieces\(media, numPieces, RESTORE, keep\)/);                          // the start in: the first stretch, not the whole film
+  assert.match(srv, /if \(sliding \|\| checking\) slide\(head\)/);
+  assert.match(srv, /minOf\(head \+ count, media\.lastPiece \+ 1, if \(sliding\) keepTo else Int\.MAX_VALUE\)/);   // no deadline past the stretch
+  // more held than the budget: the farthest from the reader are given back, never the opening or the end; nothing before that
+  assert.match(srv, /var over = held \+ coming - budget\s+var lo = pinnedHead \+ 1\s+var hi = pinnedTail - 1\s+while \(over > 0 && sliding\)/);
+  assert.match(srv, /if \(behind && \(!past \|\| head - lo >= hi - to\)\) giveBack\(lo\+\+\) else if \(past\) giveBack\(hi--\) else break/);
+  // a piece is wanted no more BEFORE it is given back (a later check would ask for it again)
+  assert.match(srv, /private fun giveBack\(p: Int\) \{\s+runCatching \{ handle\.piecePriority\(p, Priority\.IGNORE\) \}/);
+  // a window the reader jumped out of is let go, not wanted again, when it is outside the stretch
+  assert.match(srv, /val wanted = !sliding \|\| p in keepFrom until keepTo/);
+  assert.match(srv, /Holes\.free\(file, start, end - start\)\) synchronized\(gone\) \{ gone\.set\(p\) \}\s+else sliding = false/);   // storage that cannot: the film whole, as before
+  // a piece given back is not there for a reader, whatever libtorrent believes; going back to one checks the torrent again
+  assert.match(srv, /if \(handle\.havePiece\(piece\) && !isGone\(piece\)\)/);
+  assert.match(srv, /while \(!handle\.havePiece\(piece\) \|\| isGone\(piece\)\)/);
+  assert.match(srv, /if \(!checking\) runCatching \{ handle\.forceRecheck\(\) \}/);
+  // ...and stays "gone" until libtorrent itself has it no longer: cleared when the check was only asked for, a reader was given the hole as film
+  assert.match(srv, /if \(!have\.getBit\(p\)\) \{ if \(p in head until to\) coming\+\+; if \(isGone\(p\)\) synchronized\(gone\) \{ gone\.clear\(p\) \} \}/);
+  assert.doesNotMatch(srv, /gone\.clear\(\)/);
+  // and nobody is sent a piece that is no longer there
+  assert.match(eng, /sharing\(true\)/);                                                     // a film shares until a piece of it is given back
+  assert.match(srv, /if \(synchronized\(gone\) \{ gone\.isEmpty \}\) runCatching \{ TorrentEngine\.sharing\(false\) \}[^\n]*\s+if \(file != null && Holes\.free/);
+  assert.match(eng, /setInteger\(SLOTS, if \(on\) slots else 0\)\.setInteger\(FAST, if \(on\) fast else 0\)/);
+  assert.match(holes, /System\.loadLibrary\("veoholes"\)/);
+  assert.match(c, /Java_com_veo_player_Holes_punch/); assert.match(c, /FALLOC_FL_PUNCH_HOLE \| FALLOC_FL_KEEP_SIZE/);
+  for (const abi of ['main/jniLibs/arm64-v8a', 'main/jniLibs/armeabi-v7a', 'debug/jniLibs/x86_64', 'debug/jniLibs/x86'])
+    await readFile(path.join(repo, 'app/src', abi, 'libveoholes.so'));                       // built for every ABI the torrent engine ships for
 });
 
 test('a source that did not answer is shown only when nothing playable was found (#228)', async () => {

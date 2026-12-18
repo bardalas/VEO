@@ -58,6 +58,33 @@ object TorrentEngine {
         "udp://tracker.dler.org:6969/announce",
     )
 
+    /**
+     * How much of a film this device can hold while it plays: what is free where films are kept, less what Android itself
+     * must keep free ([SPACE_RESERVE]: below it the system starts deleting apps' caches - this film among them - and
+     * slows to a crawl). A film larger than that still plays: only a stretch of it is kept, and moves with the viewer
+     * (StreamServer.slide) - never less than [LEAST_KEPT], which is what a player needs in front of it.
+     */
+    private fun room(context: Context): Long =
+        (File(context.cacheDir, "torrents").apply { mkdirs() }.usableSpace - SPACE_RESERVE).coerceAtLeast(LEAST_KEPT)
+    private const val SPACE_RESERVE = 500L * 1024 * 1024
+    private const val LEAST_KEPT = 192L * 1024 * 1024
+
+    /**
+     * Whether other people are given pieces of this film. Not once a piece was given back to the storage (StreamServer
+     * calls this then): libtorrent goes on believing it has it, and would answer a request for it with a stretch of
+     * nothing - which the peer finds out, and then refuses this device as a liar, for downloading as well. Until then it
+     * shares like any film, so the start - where a peer that is given something gives back - is not slowed down.
+     */
+    internal fun sharing(on: Boolean) {
+        val now = session.settings()
+        if (slots < 0) { slots = now.getInteger(SLOTS); fast = now.getInteger(FAST) }
+        session.applySettings(SettingsPack().setInteger(SLOTS, if (on) slots else 0).setInteger(FAST, if (on) fast else 0))
+    }
+    private val SLOTS = settings_pack.int_types.unchoke_slots_limit.swigValue()
+    private val FAST = settings_pack.int_types.allowed_fast_set_size.swigValue()
+    private var slots = -1
+    private var fast = 0
+
     /** Call at app start: clears old downloads and bootstraps DHT so the first stream starts faster. */
     fun warmUp(context: Context) {
         Thread {
@@ -79,6 +106,9 @@ object TorrentEngine {
                     .setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
                     .setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
                     .setInteger(settings_pack.int_types.connection_speed.swigValue(), 200)
+                    // a film kept in part is checked again when the viewer goes back past what is kept (StreamServer.restore):
+                    // two threads hash it, on boxes whose four cores have nothing else to do while the picture waits
+                    .setInteger(settings_pack.int_types.hashing_threads.swigValue(), 2)
                     .setInteger(settings_pack.int_types.torrent_connect_boost.swigValue(), 100)
                     .setInteger(settings_pack.int_types.connections_limit.swigValue(), 400)
                     // a slow peer is given up on sooner and its request handed to another; a longer queue keeps a fast peer busy
@@ -144,10 +174,14 @@ object TorrentEngine {
                     size = ti.files().fileSize(idx),
                     pieceLength = ti.pieceLength().toLong(),
                 )
-                bufferStart(handle, media, ti.numPieces(), ::superseded, onStatus)
+                // A film the device has no room for is kept in part: it used to be wanted whole all the same, and filled
+                // the device while it played (#529). 0 is a film that fits, kept whole as ever.
+                val keep = room(context).takeIf { it < media.size && Holes.ok } ?: 0L
+                sharing(true)
+                bufferStart(handle, media, ti.numPieces(), keep, ::superseded, onStatus)
                 if (superseded()) return@Thread
 
-                val srv = StreamServer(handle, media, onStatus).also { it.start() }
+                val srv = StreamServer(handle, media, keep, onStatus).also { it.start() }
                 synchronized(this) { server = srv }
                 onStatus("")
                 onReady(srv.url)
@@ -227,10 +261,13 @@ object TorrentEngine {
         }
     }
 
-    /** The film's pieces wanted, at [level], and nothing else in the torrent. */
-    private fun filmPieces(media: StreamServer.Media, numPieces: Int, level: Priority): Array<Priority> {
+    /** The film's pieces wanted, at [level], and nothing else in the torrent. Of a film kept only in part ([keep] bytes
+     *  of it), the stretch from its start that StreamServer begins with, and its last piece (the index). */
+    private fun filmPieces(media: StreamServer.Media, numPieces: Int, level: Priority, keep: Long): Array<Priority> {
         val want = Priority.array(Priority.IGNORE, numPieces)
-        for (p in media.firstPiece..media.lastPiece) want[p] = level
+        val until = if (keep > 0) media.firstPiece + StreamServer.aheadPieces(keep, media.pieceLength) - 1 else media.lastPiece
+        for (p in media.firstPiece..minOf(until, media.lastPiece)) want[p] = level
+        want[media.lastPiece] = level
         return want
     }
 
@@ -238,6 +275,7 @@ object TorrentEngine {
         handle: TorrentHandle,
         media: StreamServer.Media,
         numPieces: Int,
+        keep: Long,
         superseded: () -> Boolean,
         onStatus: (String) -> Unit
     ) {
@@ -262,7 +300,7 @@ object TorrentEngine {
             val have = (first..last).count { handle.havePiece(it) }
             // The start is in: the whole film again - as pieces. The file priorities have not changed, and libtorrent
             // does nothing for an unchanged list, so restoring them left the focus on for the rest of the film.
-            if (have == total) { handle.prioritizePieces(filmPieces(media, numPieces, RESTORE)); return }
+            if (have == total) { handle.prioritizePieces(filmPieces(media, numPieces, RESTORE, keep)); return }
             if (left >= 0 && handle.piecePriority(left) != Priority.IGNORE) handle.prioritizePieces(focus)
             val st = handle.status()
             // whole pieces only count once complete, so show the bytes that have arrived towards them
