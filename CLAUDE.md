@@ -469,7 +469,8 @@ for a piece (`StreamServer.letGo`, from `onPositionDiscontinuity`): the player o
 has ended - it cannot interrupt a read blocked on its socket - and that read waited 20s for its piece. Still open: the last
 few blocks of the piece under the reader stay with slow peers (503 of 512 in 8s, then 10s for the rest), so a far jump can
 still take ~20s. Tried and dropped, no consistent effect: `whole_pieces_threshold` 1, setting each deadline once (so it falls
-late), and a stuck piece set to IGNORE and back to SEVEN. The per-block state is not in jlibtorrent's API (`PartialPieceInfo`
+late), and a stuck piece set to IGNORE and back to SEVEN. Worse: `strict_end_game_mode` off (a 10-minute jump, median of
+three, 13.5s against 8.7s). The per-block state is not in jlibtorrent's API (`PartialPieceInfo`
 has counts only), so serving the arrived blocks of a piece before it is checked is not possible either.
 
 ## Building and debugging locally
