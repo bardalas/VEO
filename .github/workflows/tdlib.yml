@@ -1,0 +1,46 @@
+# Builds TDLib (Telegram's client library) for Android from its own source, with tdlib/td's
+# own Dockerfile, and publishes the archive as a release asset (tdlib-<commit>) that the APK
+# build downloads. Built here rather than taken from a third party's prebuilt binary.
+name: tdlib
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: tdlib/td commit to build
+        required: true
+        default: ba53e6aefe05047ca11c476bfad519c5d580e7d5
+  push:
+    branches: [feat/533-telegram]
+    paths: [.github/workflows/tdlib.yml]
+
+env:
+  TD_COMMIT: ${{ inputs.commit || 'ba53e6aefe05047ca11c476bfad519c5d580e7d5' }}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Fetch tdlib/td's Android build files
+        run: |
+          git clone --depth 1 https://github.com/tdlib/td.git src
+          cp -r src/example/android ctx
+      - name: Build (JSON interface callable from Java)
+        working-directory: ctx
+        run: |
+          docker build --build-arg COMMIT_HASH=${{ env.TD_COMMIT }} \
+                       --build-arg TDLIB_INTERFACE=JSONJava \
+                       --output out .
+          ls -la out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=tdlib-$(echo ${{ env.TD_COMMIT }} | cut -c1-10)
+          gh release create "$TAG" ctx/out/tdlib.zip --repo ${{ github.repository }} \
+             --title "$TAG" --notes "TDLib ${{ env.TD_COMMIT }} for Android (JSONJava), built by tdlib.yml" --prerelease \
+          || gh release upload "$TAG" ctx/out/tdlib.zip --repo ${{ github.repository }} --clobber
