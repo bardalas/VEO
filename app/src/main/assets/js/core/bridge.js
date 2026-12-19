@@ -7,7 +7,7 @@ import {tr} from '../i18n.js';
    the screen that asked for it waiting for ever - which is what a channel list that never arrived, on
    a screen that only ever said "loading", turned out to be. So the page keeps its own clock: when it
    runs out the promise fails like any other request, and the screen can say so. */
-function nativeAsk(kind, ms, start){
+export function nativeAsk(kind, ms, start){
   return new Promise((res, rej) => {
     const id = kind + Math.random().toString(36).slice(2);
     const timer = setTimeout(() => {

@@ -23,3 +23,7 @@ webos/dist-test/
 __pycache__/
 *.pyc
 tools/navqa-report.md
+
+# TDLib natives, unpacked from the tdlib-* release (tools/tdlib.sh)
+app/src/tdlib/
+app/src/tdlibDebug/

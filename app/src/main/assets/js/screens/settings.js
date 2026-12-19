@@ -15,6 +15,7 @@ import {UI_LANGS, tr} from '../i18n.js';
 import {LINK_PAGE, accountEmail, offerNumber, pairStart, pairWait, signOut, signedIn} from '../data/account.js';
 import {firstSync, sync} from '../data/sync.js';
 import {houseCan, houseFetch, houseTiles} from '../data/house.js';
+import {onTgState, tgAddChat, tgCan, tgChats, tgItems, tgLogin, tgLogout, tgPassword, tgPlay, tgScan, tgSetChat, tgState} from '../data/telegram.js';
 import {markHouse} from '../ui/rail.js';
 import {qrSvg} from '../ui/report.js';
 import {parseM3U, playlistCache, playlists, setPlaylists} from '../providers/live.js';
@@ -33,7 +34,7 @@ import {APP_VERSION, checkUpdate} from '../ui/update.js';
 /* A kids profile is a property of the profile, so it is set where profiles are: Profiles -> the profile ->
    "type of profile" (screens/profiles.js), not on a page of its own. The one page about kids that is left
    belongs to a profile that already is one - it is how a grown-up gets out of it, behind the code (#109). */
-export const SETTINGS_TABS = ['general', 'profiles', 'account', 'watch', 'services', 'home', 'look', 'live'];
+export const SETTINGS_TABS = ['general', 'profiles', 'account', 'watch', 'services', 'home', 'look', 'live', 'telegram'];
 /** Addresses written before the pages were regrouped. */
 const RENAMED = {start: 'general', addons: 'services', about: 'general'};      // the old addresses land where the setting is now
 const icon = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -46,6 +47,7 @@ const ICONS = {
   home: icon('<path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/>'),
   look: icon('<path d="M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5z"/>'),
   live: icon('<circle cx="12" cy="12" r="2.2"/><path d="M8.3 8.3a5.3 5.3 0 0 0 0 7.4M15.7 15.7a5.3 5.3 0 0 0 0-7.4M5.4 5.4a9.3 9.3 0 0 0 0 13.2M18.6 18.6a9.3 9.3 0 0 0 0-13.2"/>'),
+  telegram: icon('<path d="M21 4 3 11.2l6.2 2.3L18 7.5l-6.8 7.3V20l3.4-3.6 4 3z"/>'),
   kids: icon('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14a4.2 4.2 0 0 0 7 0M9.2 9.6h.01M14.8 9.6h.01"/>'),
 };
 export let setTab = 'general';
@@ -55,7 +57,7 @@ export let setTab = 'general';
 const KIDS_SETTINGS_TABS = ['general', 'watch', 'services', 'home', 'look', 'kids'];
 const tabsNow = () => {
   const base = kidsOn() ? KIDS_SETTINGS_TABS : SETTINGS_TABS;
-  return isOwner() ? base : base.filter(t => t !== 'live');      // another profile keeps 'profiles': its own picture is its to change
+  return base.filter(t => (t !== 'live' || isOwner()) && (t !== 'telegram' || tgCan()));   // another profile keeps 'profiles': its own picture is its to change
 };
 
 /* On a phone the settings are one list of sections, the way a phone's own are: a section opens where it stands, under its name, and the
@@ -265,6 +267,7 @@ const PANES = {
           <input class="field" id="plu" placeholder="http://192.168.1.50:9981/playlist/channels.m3u" aria-label="${esc(tr('set.pl.urlAria'))}" dir="ltr">
           <button class="btn primary" data-fid="pladd">${tr('common.add')}</button></form><p class="snote" id="plmsg" role="status"></p>`);
   },
+  telegram: () => tgPane(),
   kids: () => section(tr('kids.title'), lines(line({fid: 'kidsOff', label: tr('kids.turnOff'), attrs: 'data-act="kidsOff"'})
         // the age, like leaving, is the parents' to change: behind the code
         + line({fid: 'kidsAge', label: tr('kids.age.title'), value: tr('kids.age.' + settings.kidsAge), attrs: 'data-act="kidsAge"'})
@@ -300,6 +303,32 @@ export function confirmed(b){
   b.armTimer = setTimeout(() => { if(b.isConnected && b.classList.contains('arm')){ b.classList.remove('arm'); say.textContent = was; } }, 4000);
   return false;
 }
+
+/* ---------- Telegram (#533) ----------
+   Signing in (a QR the phone scans, then the two-step password if the account has one), the channels the
+   viewer added, and - while the source is being tried - their videos, each playing at a press. */
+let tgSay = '', tgList = null;
+const tgSize = b => b > 1e9 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
+function tgPane(){
+  const s = tgState();
+  if(s.state !== 'ready') return section(tr('set.tab.telegram'),
+    s.state === 'qr' ? `<div class="repqr" id="tgqr" data-qr="${esc(s.qr)}"></div><p class="snote">${esc(tr('tg.scanQr'))}</p>`
+    : s.state === 'password' ? `<form class="addpl" id="tgpf"><input class="field" id="tgpw" type="password" dir="ltr" autocomplete="off"
+        placeholder="${esc(s.hint ? tr('tg.pwHint', {hint: s.hint}) : tr('tg.pw'))}" aria-label="${esc(tr('tg.pw'))}">
+        <button class="btn primary" data-fid="tgpwok">${tr('common.ok')}</button></form>`
+    : lines(line({fid: 'tgIn', label: tr('tg.login'), note: tr('tg.loginNote'), value: s.state === 'starting' ? tr('tg.starting') : s.state === 'error' ? tr('tg.error') : '', attrs: 'data-act="tgIn"'})));
+  const chats = tgChats();
+  tgList ||= tgItems();
+  return section(tr('tg.chats'), (chats.length ? lines(chats.map(c => line({fid: 'tgc:' + c.id, label: esc(c.title), note: `<bdi dir="ltr">${esc(c.link)}</bdi>`,
+        sw: !!c.on, attrs: `data-tgon="${c.id}"`}) + line({fid: 'tgr:' + c.id, label: '', value: tr('common.remove'), danger: true, attrs: `data-tgrm="${c.id}"`})).join('')) : '')
+      + `<form class="addpl" id="tgf"><input class="field" id="tgl" dir="ltr" placeholder="${esc(tr('tg.addPh'))}" aria-label="${esc(tr('tg.addPh'))}">
+        <button class="btn primary" data-fid="tgadd">${tr('common.add')}</button></form><p class="snote" id="tgmsg" role="status"></p>`, tr('tg.chatsNote'))
+    + section(tr('tg.videos'), lines(line({fid: 'tgScan', label: tr('tg.scan'), value: tgSay || tr('tg.count', {n: tgList.length}), attrs: 'data-act="tgScan"'})
+        + tgList.slice().sort((a, b) => b.date - a.date).slice(0, 60).map((it, i) => line({fid: 'tgv:' + it.chat + ':' + it.msg, label: `<bdi dir="auto">${esc(it.name || it.caption.split('\n')[0])}</bdi>`,
+          note: esc(it.ct), value: tgSize(it.size), attrs: `data-tgplay="${it.chat}:${it.msg}"`})).join('')))
+    + section('', lines(line({fid: 'tgOut', label: tr('tg.out'), danger: true, attrs: 'data-act="tgOut"'})));
+}
+onTgState(() => { if(setTab === 'telegram' && $('#spane')) paintSettings(); });
 
 let acctSay = '';
 let houseSay = '';
@@ -352,6 +381,13 @@ const ACTS = {
     signOut();
     for(const k of ['profiles', 'profile', 'syncMeta']) try{ localStorage.removeItem('booth:' + k); }catch(e){}
     location.reload();
+  },
+  tgIn: () => { tgLogin(); },
+  tgOut: () => { tgLogout(); tgList = null; },
+  tgScan: async () => {
+    tgSay = tr('tg.scanning'); paintSettings('tgScan');
+    try{ tgList = await tgScan(); tgSay = ''; }catch(e){ tgSay = tr('tg.scanFail'); }
+    if(setTab === 'telegram') paintSettings('tgScan');
   },
   rtvSet: () => openRtvKey(() => paintSettings('rtv')),
   rtvClear: () => { store.set('rtvKey', ''); forgetRtv(); paintSettings('rtvSet'); },
@@ -549,6 +585,34 @@ function wire(pane){
     setPlaylists(playlists.filter(p => p.url !== b.dataset.plrm));
     paintSettings('pladd');
   });
+  const qr = $('#tgqr');
+  if(qr) qrSvg(qr.dataset.qr, 4).then(svg => { if(svg && qr.isConnected) qr.innerHTML = svg; });
+  pane.querySelectorAll('[data-tgon]').forEach(b => b.onclick = () => { tgSetChat(b.dataset.tgon, b.getAttribute('aria-checked') === 'true' ? 'off' : 'on'); tgList = null; paintSettings(); });
+  pane.querySelectorAll('[data-tgrm]').forEach(b => b.onclick = () => { if(!confirmed(b)) return; tgSetChat(b.dataset.tgrm, 'remove'); tgList = null; paintSettings('tgadd'); });
+  pane.querySelectorAll('[data-tgplay]').forEach(b => b.onclick = () => {
+    const [chat, msg] = b.dataset.tgplay.split(':'), it = (tgList || []).find(x => String(x.chat) === chat && String(x.msg) === msg);
+    if(it) tgPlay(it);
+  });
+  const pf = $('#tgpf');
+  if(pf) pf.onsubmit = e => { e.preventDefault(); const v = $('#tgpw').value; if(v) tgPassword(v); $('#tgpw').value = ''; };
+  const tf = $('#tgf');
+  if(tf) tf.onsubmit = async e => {
+    e.preventDefault();
+    const link = $('#tgl').value.trim(), msg = $('#tgmsg');
+    if(!link || tf.dataset.busy) return;
+    tf.dataset.busy = '1'; msg.className = 'snote'; msg.textContent = tr('common.loading');
+    try{
+      const c = await tgAddChat(link);
+      tgList = null;
+      if(setTab !== 'telegram' || !tf.isConnected) return;
+      paintSettings('tgadd');
+      const said = $('#tgmsg');
+      if(said) said.textContent = tr('tg.added', {name: c?.title || link});
+    }catch(err){
+      delete tf.dataset.busy;
+      if(msg.isConnected){ msg.className = 'snote err'; msg.textContent = tr('tg.addFail'); }
+    }
+  };
   const form = $('#plf');
   if(form) form.onsubmit = async e => {
     e.preventDefault();

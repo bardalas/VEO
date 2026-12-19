@@ -1,8 +1,16 @@
+import java.util.Properties
+
 plugins { id("com.android.application") }
 
 // Release signing comes from CI secrets (see .github/workflows/build-apk.yml).
 // Never commit the keystore — installs can only be updated by APKs signed with the same key.
 val signingKeystore: String? = System.getenv("SIGNING_KEYSTORE_PATH")
+
+// Telegram (#533): the app's api id/hash from my.telegram.org - CI secrets TG_API_ID/TG_API_HASH, or local.properties
+// (tg.apiId / tg.apiHash, or api_id / api_hash; never committed). Without them the build has no Telegram.
+val localProps = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use { load(it) } }
+val tgApiId = (System.getenv("TG_API_ID") ?: localProps.getProperty("tg.apiId") ?: localProps.getProperty("api_id")).orEmpty().ifBlank { "0" }
+val tgApiHash = (System.getenv("TG_API_HASH") ?: localProps.getProperty("tg.apiHash") ?: localProps.getProperty("api_hash")).orEmpty()
 
 android {
     namespace = "com.veo.player"
@@ -17,6 +25,14 @@ android {
         // that allows it is CI's secret VEO_ISSUES_TOKEN - a token that can only open issues there - put
         // into the build, never into the source. A build without it offers GitHub's own issue page instead.
         buildConfigField("String", "ISSUES_TOKEN", "\"${System.getenv("VEO_ISSUES_TOKEN").orEmpty()}\"")
+        buildConfigField("int", "TG_API_ID", tgApiId)
+        buildConfigField("String", "TG_API_HASH", "\"$tgApiHash\"")
+    }
+    // TDLib's native libraries are not in the repository: tools/tdlib.sh (or CI) unpacks tdlib.yml's release here -
+    // the ARM ones for every build, x86_64 for debug (emulators) only.
+    sourceSets {
+        getByName("main") { jniLibs.srcDir("src/tdlib/jniLibs") }
+        getByName("debug") { jniLibs.srcDir("src/tdlibDebug/jniLibs") }
     }
     buildFeatures { buildConfig = true }
     signingConfigs {

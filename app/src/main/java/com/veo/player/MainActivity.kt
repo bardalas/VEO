@@ -122,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         }, WebBundle.WATCHDOG_MS)
         web.requestFocus()   // remote D-pad works immediately (Android TV)
         TorrentEngine.warmUp(applicationContext)
+        Telegram.onState = { runOnUiThread { callPage("boothTg", Telegram.stateJson()) } }
     }
 
     /** Calls the page's window.[fn], if it has one, with [args] written as JS: text quoted, flags and numbers as they are.
@@ -589,6 +590,48 @@ class MainActivity : AppCompatActivity() {
         /** A button of the gate: never from a kids profile, whatever the page asks. */
         @JavascriptInterface fun homePress(device: String, dp: Int) { if (homeMay(device, dp, "press")) Tuya.press(applicationContext, device, dp, ::homeSay) }
         @JavascriptInterface fun homeForget() = Tuya.forget(applicationContext)
+
+        // ---------- Telegram (#533): the account's sign-in and the chosen channels stay here (Telegram.kt) ----------
+        /** {state: off|signedOut|starting|qr|password|ready|error, qr, hint, signedIn}; changes go to window.boothTg. */
+        @JavascriptInterface fun tgState(): String = Telegram.stateJson()
+        /** Starts the QR sign-in: the page draws the link it is handed and the viewer scans it with the phone. */
+        @JavascriptInterface fun tgLogin() { if (!kidsProfile()) Thread { Telegram.login(applicationContext) }.start() }
+        /** The account's two-step password, typed by the viewer on the TV; it goes to Telegram and nowhere else. */
+        @JavascriptInterface fun tgPassword(pw: String) = Telegram.password(pw)
+        @JavascriptInterface fun tgLogout() { Thread { Telegram.logout(applicationContext) }.start() }
+        @JavascriptInterface fun tgChats(): String = if (kidsProfile()) "[]" else Telegram.chats(applicationContext).toString()
+        @JavascriptInterface fun tgAddChat(link: String, callbackId: String) =
+            answer(callbackId) { check(!kidsProfile()); Telegram.addChat(applicationContext, link) }
+        /** [how]: on | off | remove. */
+        @JavascriptInterface fun tgSetChat(chatId: String, how: String) {
+            val id = chatId.toLongOrNull() ?: return
+            Telegram.setChat(applicationContext, id, when (how) { "on" -> true; "off" -> false; else -> null })
+        }
+        /** Reads what is new in the chosen channels ([deeper]: older messages too); answers their items. */
+        @JavascriptInterface fun tgScan(deeper: Boolean, callbackId: String) =
+            answer(callbackId) { check(!kidsProfile()); Telegram.scan(applicationContext, deeper = deeper) }
+        @JavascriptInterface fun tgItems(): String = if (kidsProfile()) "[]" else Telegram.items(applicationContext)
+        /** Plays a chosen channel's video: a local address that downloads from where the player reads. */
+        @JavascriptInterface fun playTelegram(chatId: String, msgId: String, title: String, videoId: String, release: String, meta: String, pos: Long) {
+            if (kidsProfile()) return
+            val chat = chatId.toLongOrNull() ?: return
+            val msg = msgId.toLongOrNull() ?: return
+            Subtitles.prefetch(applicationContext, videoId, release)
+            showStatus("{\"p\":\"start\"}")
+            Thread {
+                val url = try { Telegram.open(applicationContext, chat, msg) } catch (t: Throwable) {
+                    android.util.Log.w("Telegram", "open: ${t.message}")
+                    showStatus("e:tg", error = true); return@Thread
+                }
+                runOnUiThread {
+                    showStatus("")
+                    launchPlayer(REQ_PLAY) {
+                        putExtra("url", url); putExtra("title", title); putExtra("tg", true)
+                        putExtra("vid", videoId); putExtra("meta", meta); putExtra("pos", pos)
+                    }
+                }
+            }.start()
+        }
     }
 
     /** Only what is on the profile's own list, of the kinds the call is for: a kids profile's list has the lights alone. */
@@ -745,6 +788,7 @@ class MainActivity : AppCompatActivity() {
             else installRefused(data?.getIntExtra("android.intent.extra.INSTALL_RESULT", -1) ?: -1)
             return
         }
+        if (requestCode == REQ_PLAY) Telegram.stopStream()          // a Telegram film's download is deleted when it ends
         // an episode ended, and the viewer went on to the next one: the page finds its source
         val next = data?.getStringExtra("next")
         if (requestCode == REQ_PLAY && resultCode == RESULT_OK && !next.isNullOrBlank()) {

@@ -1227,6 +1227,7 @@ class PlayerActivity : AppCompatActivity() {
         // The torrent is let go now, not when this screen is gone: the next episode may well be in the
         // same torrent (a season pack), and its stream must not be the one stopped a moment later.
         if (intent.getBooleanExtra("torrent", false)) Thread { TorrentEngine.stopCurrent() }.start()
+        if (intent.getBooleanExtra("tg", false)) Telegram.stopStream()
         setResult(RESULT_OK, android.content.Intent().putExtra("next", nextVid).putExtra("meta", intent.getStringExtra("meta") ?: "{}"))
         finish()
     }
@@ -1248,7 +1249,7 @@ class PlayerActivity : AppCompatActivity() {
             // A jump into the middle of a torrent has to find those pieces in the swarm; five minutes
             // of rope, against the two the rest of the world gets, is the difference between resuming a
             // film and being told it failed.
-            .setReadTimeoutMs(if (live) 10_000 else if (intent.getBooleanExtra("torrent", false)) 300_000 else 120_000)
+            .setReadTimeoutMs(if (live) 10_000 else if (intent.getBooleanExtra("torrent", false) || intent.getBooleanExtra("tg", false)) 300_000 else 120_000)
             .setAllowCrossProtocolRedirects(true)
         // Per-channel headers from IPTV playlists, and user:pass@host logins (e.g. TVHeadend).
         // Live channels that name no agent get a browser one - some IPTV panels throttle
