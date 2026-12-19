@@ -829,6 +829,20 @@ test('a block stuck with a slow peer is asked of another within 3s, seeds stay c
   assert.doesNotMatch(tor, /sub:/);
 });
 
+test('a torrent of big pieces starts on its opening and its end alone, and a jump lets go of the read it left (#544)', async () => {
+  const srv = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/StreamServer.kt'), 'utf8');
+  const eng = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/TorrentEngine.kt'), 'utf8');
+  const act = await readFile(path.join(repo, 'app/src/main/java/com/veo/player/PlayerActivity.kt'), 'utf8');
+  // with 8 MB pieces the next two pieces are not in the focus, and the end piece is waited for with the opening
+  assert.match(eng, /for \(p in first\.\.minOf\(last \+ \(if \(big\) 0 else 2\), media\.lastPiece\)\) focus\[p\] = Priority\.SEVEN/);
+  assert.match(eng, /val waited = if \(big\) \(\(first\.\.last\) \+ media\.lastPiece\)\.distinct\(\) else \(first\.\.last\)\.toList\(\)/);
+  // a seek closes the reads still waiting for a piece, and a closed one stops waiting
+  assert.match(act, /reason == Player\.DISCONTINUITY_REASON_SEEK && intent\.getBooleanExtra\("torrent", false\)\)\s*Thread \{ TorrentEngine\.letGo\(\) \}/);
+  assert.match(srv, /fun letGo\(\) \{ waiting\.values\.forEach \{ runCatching \{ it\.close\(\) \} \} \}/);
+  assert.match(srv, /waiting\[id\] = s\s*try \{ awaitPiece\(piece, id\) \} finally \{ waiting\.remove\(id\) \}/);
+  assert.match(srv, /if \(closed \|\| waiting\[id\]\?\.isClosed == true\) throw IOException/);
+});
+
 test('a source that did not answer is shown only when nothing playable was found (#228)', async () => {
   const src = await readFile(path.join(assets, 'js/ui/sources.js'), 'utf8');
   assert.match(src, /const failure = errors\.length && !best \?/);

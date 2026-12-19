@@ -37,6 +37,7 @@ class StreamServer(
     }
 
     private val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+
     @Volatile private var closed = false
     /** Where each open connection is reading (file-relative bytes). */
     private val positions = java.util.concurrent.ConcurrentHashMap<Long, Long>()
@@ -50,6 +51,8 @@ class StreamServer(
      * piece the picture was waiting for, and the film could stop soon after it began.
      */
     @Volatile private var current = 0L
+    /** The connections waiting in [awaitPiece] for a piece that is not in yet, by id. */
+    private val waiting = java.util.concurrent.ConcurrentHashMap<Long, Socket>()
 
     val url: String get() = "http://127.0.0.1:${socket.localPort}/${Uri.encode(media.file.name)}"
 
@@ -68,6 +71,14 @@ class StreamServer(
             }
         }, "stream-server").start()
     }
+
+    /**
+     * The player jumped: every read still waiting for a piece is closed (#544). The player opens the new place only once
+     * the read it left has ended - it cannot interrupt a read blocked on its socket - and that read went on waiting for
+     * its piece: 20s after a jump with 8 MB pieces, the new place not yet even asked for. A read the player still wanted
+     * (a jump inside what it holds) is opened again at once, from where it was.
+     */
+    fun letGo() { waiting.values.forEach { runCatching { it.close() } } }
 
     fun stop() {
         closed = true
@@ -125,7 +136,8 @@ class StreamServer(
                 while (pos <= end) {
                     positions[id] = pos
                     val piece = media.pieceAt(pos)
-                    awaitPiece(piece, id)
+                    waiting[id] = s
+                    try { awaitPiece(piece, id) } finally { waiting.remove(id) }
                     val file = raf ?: RandomAccessFile(media.file, "r").also { raf = it }
                     val chunkEnd = minOf(end + 1, media.pieceEnd(piece))
                     file.seek(pos)
@@ -343,7 +355,7 @@ class StreamServer(
         var told = 0L
         try {
             while (!handle.havePiece(piece) || isGone(piece)) {
-                if (closed) throw IOException("stream stopped")
+                if (closed || waiting[id]?.isClosed == true) throw IOException("stream stopped")
                 /* A wait long enough to be noticed says so, and says how the pieces are coming in -
                    once a second, and only from the read that is still wanted. Ten times a second kept
                    re-arming the page's own delay (js/ui/torrent.js holds a message back for 900ms), so

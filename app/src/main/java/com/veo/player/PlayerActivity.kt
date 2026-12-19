@@ -1357,6 +1357,12 @@ class PlayerActivity : AppCompatActivity() {
                         if (!tracks.isEmpty) showSoundArt(tracks.groups.none { g -> g.type == C.TRACK_TYPE_VIDEO })
                     }
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = showPaused(!playWhenReady)
+                    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                        // A jump lets go of a read still waiting for a piece (#544): the player opens the new place only
+                        // once the read it left has ended, and that read waited for its piece - 20s, measured.
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK && intent.getBooleanExtra("torrent", false))
+                            Thread { TorrentEngine.letGo() }.start()
+                    }
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_ENDED && nextVid.isNotEmpty() && !live) showNext(ended = true)
                         // a stretch of the archive ran out: on from where it ended (the live edge, if that is the present)
