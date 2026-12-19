@@ -38,6 +38,7 @@ object TorrentEngine {
     // The piece under the start is what playback cannot begin without; everything after it arrives while
     // it is already playing. A larger buffer here is a longer black screen, not a smoother film.
     private const val START_BUFFER_BYTES = 512L * 1024
+    private const val BIG_PIECE = 4L * 1024 * 1024
     /**
      * What the film is wanted at once its start is in: below the top on purpose. libtorrent's picker hands out
      * top-priority pieces first and in an order of its own (rarest first), and goes down the file in order - which is
@@ -201,6 +202,9 @@ object TorrentEngine {
      *  lets go of an episode as the next one is being started, and the new stream's own stop (the first
      *  thing [stream] does) waits here until the old files are gone - it may be the same torrent. */
     private val stopping = Any()
+    /** The player jumped: the reads still waiting for a piece are let go of (see [StreamServer.letGo]). */
+    fun letGo() { synchronized(this) { server }?.letGo() }
+
     fun stopCurrent() = synchronized(stopping) {
         val (srv, hash, dir) = synchronized(this) {
             Triple(server, currentHash, currentDir).also { server = null; currentHash = null; currentDir = null }
@@ -290,20 +294,25 @@ object TorrentEngine {
         // Until the start is in, want nothing else. libtorrent hands each peer a piece of its own, so with the whole
         // file wanted, dozens of slow peers each crawl through a different piece and the first one completes last;
         // with only the first pieces (and the index at the end) wanted, every peer works on those.
+        // With big pieces (8 MB) the next two were three times the opening, and took the swarm's first, slow seconds
+        // from it: measured, 30s before the first picture, 16s with the opening and the end alone (#544).
+        val big = media.pieceLength >= BIG_PIECE
         val focus = Priority.array(Priority.IGNORE, numPieces)
-        for (p in first..minOf(last + 2, media.lastPiece)) focus[p] = Priority.SEVEN
+        for (p in first..minOf(last + (if (big) 0 else 2), media.lastPiece)) focus[p] = Priority.SEVEN
         focus[media.lastPiece] = Priority.SEVEN
         handle.prioritizePieces(focus)
         // a piece the focus leaves out: wanted again means the focus was overwritten after all, and it is put back
         val left = (first..media.lastPiece).firstOrNull { focus[it] == Priority.IGNORE } ?: -1
         for (p in first..last) handle.setPieceDeadline(p, 1000 + (p - first) * 100)
-        // The end of the file often holds the index (MP4 "moov"); fetch it early too.
-        handle.setPieceDeadline(media.lastPiece, 2000)
+        // The end of the file often holds the index (MP4 "moov", MKV's cues) and the player reads it before the first
+        // picture. With big pieces the wait is for it too: left to after the opening, it was another 7s of black (#544).
+        handle.setPieceDeadline(media.lastPiece, if (big) 1000 else 2000)
 
-        val total = last - first + 1
+        val waited = if (big) ((first..last) + media.lastPiece).distinct() else (first..last).toList()
+        val total = waited.size
         val need = total * media.pieceLength
         while (!superseded()) {
-            val have = (first..last).count { handle.havePiece(it) }
+            val have = waited.count { handle.havePiece(it) }
             // The start is in: the whole film again - as pieces. The file priorities have not changed, and libtorrent
             // does nothing for an unchanged list, so restoring them left the focus on for the rest of the film.
             if (have == total) { handle.prioritizePieces(filmPieces(media, numPieces, RESTORE, keep)); return }
@@ -312,7 +321,7 @@ object TorrentEngine {
             // torrent's whole download used to be shown, and with the end and the next pieces coming at the same time
             // the bar was full while the opening was still missing - ten seconds of it, measured.
             val block = media.pieceLength / maxOf(1, handle.downloadQueue.firstOrNull()?.blocksInPiece() ?: 1)
-            val part = handle.downloadQueue.filter { it.pieceIndex() in first..last }
+            val part = handle.downloadQueue.filter { it.pieceIndex() in waited }
                 .sumOf { (it.finished() + it.writing()) * block }
             val done = (have * media.pieceLength + part).coerceAtMost(need)
             onStatus(status("p" to "buffer", "peers" to handle.status().numPeers(), "pct" to done * 100 / need))

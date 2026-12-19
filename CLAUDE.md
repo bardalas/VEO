@@ -462,6 +462,15 @@ waits - end game then asks each peer one block at a time, and with 8 MB pieces t
 `close_redundant_connections` is off: a torrent with nothing left to want is "finished" and drops every seed (22 peers to
 3, then a minute of nothing) - which the opening's focus and a film kept in part can trigger. The wait's card shows words
 and a bar of the opening's own blocks, no numbers.
+**Big pieces (8 MB, #544).** With pieces of 4 MB and over (`BIG_PIECE`) the opening's focus is its piece and the end piece
+alone, and both are waited for (the player reads the index before the first picture): 34s to ~25s on a TV. The next two
+pieces were three times the opening and took the swarm's first, slow seconds from it. A seek closes the reads still waiting
+for a piece (`StreamServer.letGo`, from `onPositionDiscontinuity`): the player opens the new place only once the read it left
+has ended - it cannot interrupt a read blocked on its socket - and that read waited 20s for its piece. Still open: the last
+few blocks of the piece under the reader stay with slow peers (503 of 512 in 8s, then 10s for the rest), so a far jump can
+still take ~20s. Tried and dropped, no consistent effect: `whole_pieces_threshold` 1, setting each deadline once (so it falls
+late), and a stuck piece set to IGNORE and back to SEVEN. The per-block state is not in jlibtorrent's API (`PartialPieceInfo`
+has counts only), so serving the arrived blocks of a piece before it is checked is not possible either.
 
 ## Building and debugging locally
 Gradle 9.6.0 + Android Studio's bundled JDK build the debug APK (`gradle --no-daemon :app:assembleDebug`);
