@@ -59,6 +59,9 @@ object Telegram {
     fun stateJson(): String = JSONObject().put("state", if (!available()) "off" else state).put("qr", qrLink).put("hint", hint)
         .put("signedIn", ::app.isInitialized && File(dir(app), "db/td.binlog").exists()).toString()
 
+    /** Knows where its files are, without starting anything (MainActivity, at start): [stateJson] can say whether it is signed in. */
+    fun attach(c: Context) { if (!::app.isInitialized) app = c.applicationContext }
+
     private fun setState(s: String) { state = s; if (s != "qr") qrLink = ""; onState?.invoke() }
 
     /** Starts the client if it is not running. Nothing that was downloaded is kept from an earlier run. */

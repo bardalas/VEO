@@ -122,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         }, WebBundle.WATCHDOG_MS)
         web.requestFocus()   // remote D-pad works immediately (Android TV)
         TorrentEngine.warmUp(applicationContext)
+        Telegram.attach(applicationContext)
         Telegram.onState = { runOnUiThread { callPage("boothTg", Telegram.stateJson()) } }
     }
 

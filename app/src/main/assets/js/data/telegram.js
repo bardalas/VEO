@@ -70,7 +70,8 @@ export function parseName(it){
   if(m) s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length);
   const year = +(s.match(/\b(19[3-9]\d|20[0-4]\d)\b/)?.[1] || 0) || undefined;
   if(year) s = s.replace(String(year), ' ');
-  const title = s.replace(QUAL, ' ').replace(/\b(x26[45]|h ?26[45]|hevc|web(-?dl|rip)?|bluray|hdtv|hd|aac|mp4|mkv)\b/gi, ' ')
+  const title = s.replace(QUAL, ' ').replace(/\b(x26[45]|h ?26[45]|hevc|web(-?dl|rip)?|blu-?ray|[bh]d-?rip|dvd-?rip|br-?rip|hdtv|hd|aac|mp4|mkv|yify|yts|rarbg|bia2movies|\d{3}p)\b/gi, ' ')
+    .replace(/^\s*(\S+\s){1,2}(סרטים|מדיה|הפקות)\s/, ' ').replace(/^\s*סרט ישראלי\s/, ' ')   // a channel's own name before the title
     .replace(/מדובב(ת|ים)?|מתורגמ(ת|ים)?|לצפייה ישירה|סרט מלא|הסרט|הסדרה|עונה\s*\d+|כתוביות|חדש!?|full movie/g, ' ')
     .replace(/[\[\](){}|•·:*"״!?\-–]+/g, ' ').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/gu, ' ').replace(/\s+/g, ' ').trim();
   if(title.length < 2) return null;
