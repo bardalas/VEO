@@ -7,6 +7,7 @@ import {catalogName, genreName} from '../data/names.js';
 import {heTitle} from '../data/hebrew.js';
 import {KID_GENRES, kidsChild, kidsOn, kidsOwn} from '../data/kids.js';
 import {GENRES, gridFrom, pageFilters, sortActive, sortBar, wireSortBar} from '../data/sort.js';
+import {TG_ADDON, tgHas} from '../data/telegram.js';
 import {TASTE_ADDON, becauseTitles, hasTaste} from '../data/taste.js';
 import {TREND_ADDON} from '../data/trending.js';
 import {dismissedContinue, latestPerTitle} from '../data/watch.js';
@@ -46,6 +47,7 @@ export function typeRows(type){
   // the kids profile: what is popular and best for children, and the genres they watch - every row filtered (data/kids.js)
   // (a series is let in by the family genre, so what is popular among series is asked of the family ones)
   rows.push(...tasteRows(type));
+  if(tgHas(type)) rows.push(tgRow(type));
   if(kidsChild()){
     if(top) rows.push({a: cm, c: top, extra: type === 'series' ? 'genre=Family' : undefined, title: tr('row.popular'), notype: true});
     if(best) rows.push({a: cm, c: best, extra: 'genre=Family', title: tr('row.best'), notype: true});
@@ -61,6 +63,9 @@ export function typeRows(type){
   if(top) for(const g of GENRE_ROWS[type] || []) rows.push({a: cm, c: top, extra: `genre=${encodeURIComponent(g)}`, title: genreName(g), notype: true});
   return rows;
 }
+
+/** What is new in the viewer's Telegram channels (data/telegram.js), of [type]. */
+const tgRow = type => ({a: TG_ADDON, c: {type, id: 'new.' + type}, title: tr(type === 'movie' ? 'row.tgMovies' : 'row.tgSeries'), notype: true});
 
 /** What was left in the middle, of one type (or of every type) - in the kids profile, only what a child started. */
 const unfinished = type => {
@@ -113,7 +118,7 @@ export async function viewHome(){
     const r = rowsFor(cat);
     if(r.length) rows.push(...r.slice(0, 2).map(x => ({...x, title: cat.prefix ? `${catName(cat)} · ${x.title}` : x.title})));
   }
-  rows.unshift(...tasteRows());                       // the profile's own suggestions first, under what it left unfinished
+  rows.unshift(...tasteRows(), ...['movie', 'series'].filter(tgHas).map(tgRow));   // the profile's own suggestions first, under what it left unfinished; then Telegram's newest (#533)
   if(rows.length === tasteRows().length) for(const a of addons) for(const c of a.manifest.catalogs || []){
     if((c.extra||[]).some(e => e.isRequired) || (c.extraRequired||[]).length) continue;
     if(rows.length < 8) rows.push({a, c, title: catalogName(c.name) || c.id});

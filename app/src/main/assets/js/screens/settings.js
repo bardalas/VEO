@@ -57,7 +57,8 @@ export let setTab = 'general';
 const KIDS_SETTINGS_TABS = ['general', 'watch', 'services', 'home', 'look', 'kids'];
 const tabsNow = () => {
   const base = kidsOn() ? KIDS_SETTINGS_TABS : SETTINGS_TABS;
-  return base.filter(t => (t !== 'live' || isOwner()) && (t !== 'telegram' || tgCan()));   // another profile keeps 'profiles': its own picture is its to change
+  return (isOwner() ? base : base.filter(t => t !== 'live'))      // another profile keeps 'profiles': its own picture is its to change
+    .filter(t => t !== 'telegram' || tgCan());
 };
 
 /* On a phone the settings are one list of sections, the way a phone's own are: a section opens where it stands, under its name, and the

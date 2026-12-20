@@ -5,6 +5,7 @@ import {capMap, store} from '../core/store.js';
 import {avail} from './availability.js';
 import {LOCAL_ADDON} from './catalogs.js';
 import {forKids, kidsOn} from './kids.js';
+import {TG_ADDON, tgCan} from './telegram.js';
 
 export const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
 export const TORRENTIO = 'https://torrentio.strem.fun/manifest.json';
@@ -113,7 +114,7 @@ export async function loadAddons(){
     return {url, base: baseOf(url), manifest};
   }));
   store.lazy('manifests', keep);
-  addons = res.filter(r => r.status === 'fulfilled').map(r => r.value).concat(LOCAL_ADDON);
+  addons = res.filter(r => r.status === 'fulfilled').map(r => r.value).concat(LOCAL_ADDON, tgCan() ? [TG_ADDON] : []);
 }
 
 
@@ -201,6 +202,7 @@ const memPut = (map, key, value) => {
 export const streamCache = new Map();                              // "add-on|type|id" -> {at, p}
 export const STREAM_TTL = 10 * 60e3;
 export function fetchStreams(a, type, videoId){
+  if(a.localStreams) return Promise.resolve(a.localStreams(type, videoId));   // the device's own (data/telegram.js): never kept
   const key = `${a.base}|${type}|${videoId}`;
   const hit = streamCache.get(key);
   if(hit && Date.now() - hit.at < STREAM_TTL) return hit.p;

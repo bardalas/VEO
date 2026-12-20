@@ -11,6 +11,7 @@ import {kidsOn, kidsTeen, liveAllowed} from './data/kids.js';
 import {channelName} from './data/names.js';
 import {enterProfile, needsPicker} from './data/profiles.js';
 import {checkReminders} from './data/reminders.js';
+import {tgBoot} from './data/telegram.js';
 import {loadServices} from './data/services.js';
 import {learnFromHistory} from './data/taste.js';
 import {indexProgress, progress, pruneProgress, undismiss} from './data/watch.js';
@@ -229,6 +230,7 @@ export async function boot(){
     return;
   }
   try { window.BoothAndroid?.webReady?.(); } catch {}   // the page is up: a web update in use is good, and the next is looked for
+  tgBoot();                                            // Telegram's videos (#533): what the device holds, before the rows ask
   const ready = loadAddons();
   const first = await Promise.race([ready, new Promise(r => setTimeout(() => r('slow'), 6000))]);
   if(!picking || location.hash !== '#/who') route();   // render now, with whatever has answered (the picker is up already)

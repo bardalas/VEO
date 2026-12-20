@@ -62,7 +62,7 @@ export function parseStream(s, addon, i){
     provider: (title.match(/⚙️\s*([^\n]+)/)?.[1] || '').trim(),
     flags: title.match(/[\u{1F1E6}-\u{1F1FF}]{2}/gu) || [],
     name: (external ? s.name : title.split('\n')[0] || s.name || addon).trim(),
-    direct: !!(s.url || s.ytId),
+    direct: !!(s.url || s.ytId || s.tg),          // Telegram's (data/telegram.js) is a file of the title itself, like a link
   };
 }
 
@@ -141,7 +141,8 @@ export function playStream(s, label, ctx){
   const done = progress[vid];
   const pos = ctx.fromStart || !(done && done.d && done.t < done.d - 60) ? 0 : Math.floor(done.t * 1000);
   if(s.externalUrl && s.externalUrl.startsWith('#')){ location.hash = s.externalUrl; return; }
-  if(s.url && window.BoothAndroid){ startBusy(false); BoothAndroid.playUrl(s.url, label, vid, release, meta, pos); }
+  if(s.tg && window.BoothAndroid){ startBusy(false); BoothAndroid.playTelegram(String(s.tg.chat), String(s.tg.msg), label, vid, release, meta, pos); }
+  else if(s.url && window.BoothAndroid){ startBusy(false); BoothAndroid.playUrl(s.url, label, vid, release, meta, pos); }
   else if(s.url || s.ytId) openPlayer(s, label, ctx);
   // a page on a service, not a video: it belongs to whatever opens that service on this device
   else if(s.externalUrl && window.BoothAndroid) BoothAndroid.openExternal(s.externalUrl);
