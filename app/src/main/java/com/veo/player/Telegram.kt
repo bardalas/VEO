@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicLong
 object Telegram {
     private const val TAG = "Telegram"
     private const val IDLE_MS = 10 * 60_000L
+    /** The folder, in Telegram itself, whose channels the TV reads (see [syncFolder]). */
+    private const val FOLDER = "VEO"
 
     private val lib: Boolean by lazy {
         runCatching { System.loadLibrary("tdjsonjava"); true }.getOrElse { Log.w(TAG, "no TDLib in this build"); false }
@@ -41,6 +43,8 @@ object Telegram {
     private val seq = AtomicLong()
     @Volatile private var lastUse = 0L
     @Volatile private var wantQr = false
+    /** The account's folders as TDLib last announced them ([chatFolderInfo]); null until it has. */
+    @Volatile private var folders: JSONArray? = null
 
     /** signedOut | starting | qr | password | ready | error - and the QR's link while it is "qr". */
     @Volatile var state = "signedOut"; private set
@@ -87,7 +91,10 @@ object Telegram {
             val text = org.drinkless.tdlib.JsonClient.receive(1.0) ?: continue
             val o = runCatching { JSONObject(text) }.getOrNull() ?: continue
             o.optString("@extra").takeIf { it.isNotEmpty() }?.let { pending.remove(it)?.complete(o); return@let }
-            if (o.optString("@type") == "updateAuthorizationState") onAuth(o.getJSONObject("authorization_state"))
+            when (o.optString("@type")) {
+                "updateAuthorizationState" -> onAuth(o.getJSONObject("authorization_state"))
+                "updateChatFolders" -> folders = o.optJSONArray("chat_folders") ?: JSONArray()
+            }
         }
     }
 
@@ -192,6 +199,22 @@ object Telegram {
         return entry.toString()
     }
 
+    /**
+     * Makes a chosen channel known to this run of TDLib. A channel that was never joined is known only from the search that
+     * found it: after a restart getMessage and searchChatMessages answer "Chat not found" until it is found again.
+     */
+    private fun loadChat(c: Context, chatId: Long) {
+        if (runCatching { call(JSONObject().put("@type", "getChat").put("chat_id", chatId)) }.isSuccess) return
+        val a = chats(c)
+        val link = (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optLong("id") == chatId }?.optString("link").orEmpty()
+        val l = link.trim().removePrefix("https://").removePrefix("http://").removePrefix("www.")
+        when {
+            l.isEmpty() -> {}
+            l.contains("t.me/+") || l.contains("t.me/joinchat/") -> runCatching { call(JSONObject().put("@type", "checkChatInviteLink").put("invite_link", "https://$l")) }
+            else -> runCatching { call(JSONObject().put("@type", "searchPublicChat").put("username", l.removePrefix("t.me/s/").removePrefix("t.me/").removePrefix("@").substringBefore('/').substringBefore('?'))) }
+        }
+    }
+
     fun setChat(c: Context, chatId: Long, on: Boolean?) {
         val a = chats(c)
         val out = JSONArray()
@@ -205,6 +228,40 @@ object Telegram {
         }
     }
 
+    /**
+     * The Telegram folder named VEO (#533): a channel the viewer puts in it, in Telegram itself, is one of the chosen channels,
+     * and leaves them when it is taken out - nothing is typed on the TV. Only channels: a person or a group in that folder is
+     * never read. A channel added by its link stays whatever the folder holds. Unknown (no answer from TDLib): nothing changes.
+     */
+    fun syncFolder(c: Context) {
+        val until = System.currentTimeMillis() + 3000
+        while (folders == null && System.currentTimeMillis() < until) Thread.sleep(50)
+        val all = folders ?: return
+        val f = (0 until all.length()).map { all.getJSONObject(it) }
+            .firstOrNull { it.optJSONObject("name")?.optJSONObject("text")?.optString("text")?.trim().equals(FOLDER, true) }
+        val ids = if (f == null) emptySet() else runCatching {
+            val cf = call(JSONObject().put("@type", "getChatFolder").put("chat_folder_id", f.getInt("id")))
+            val set = LinkedHashSet<Long>()
+            for (key in listOf("pinned_chat_ids", "included_chat_ids")) cf.optJSONArray(key)?.let { a -> for (k in 0 until a.length()) set.add(a.getLong(k)) }
+            set
+        }.getOrElse { Log.w(TAG, "folder: ${it.message}"); return }
+        val a = chats(c)
+        val out = JSONArray()
+        val seen = HashSet<Long>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            if (o.optBoolean("folder") && o.optLong("id") !in ids) continue      // taken out of the folder
+            out.put(o); seen.add(o.optLong("id"))
+        }
+        for (id in ids) if (id !in seen) {
+            val chat = runCatching { call(JSONObject().put("@type", "getChat").put("chat_id", id)) }.getOrNull() ?: continue
+            val t = chat.optJSONObject("type")
+            if (t?.optString("@type") != "chatTypeSupergroup" || !t.optBoolean("is_channel")) continue
+            out.put(JSONObject().put("id", id).put("title", chat.optString("title")).put("link", "").put("on", true).put("folder", true))
+        }
+        saveChats(c, out)
+    }
+
     // ---- the index: what videos the chosen channels hold, newest first, read a little at a time ----
 
     @Synchronized private fun index(c: Context): JSONObject = runCatching { JSONObject(indexFile(c).readText()) }.getOrDefault(JSONObject())
@@ -216,12 +273,14 @@ object Telegram {
      */
     fun scan(c: Context, max: Int = 400, deeper: Boolean = false): String {
         if (!ready(c)) throw IOException("not signed in")
+        syncFolder(c)
         val chats = chats(c)
         val idx = index(c)
         for (i in 0 until chats.length()) {
             val ch = chats.getJSONObject(i)
             if (!ch.optBoolean("on", true)) continue
             val id = ch.getLong("id")
+            loadChat(c, id)
             val e = idx.optJSONObject(id.toString()) ?: JSONObject().put("items", JSONArray()).put("top", 0L).put("oldest", 0L)
             val have = HashSet<Long>().apply { val it0 = e.getJSONArray("items"); for (k in 0 until it0.length()) add(it0.getJSONObject(k).getLong("msg")) }
             var top = e.optLong("top")
@@ -306,6 +365,7 @@ object Telegram {
     fun open(c: Context, chatId: Long, msgId: Long): String {
         require(chosen(c, chatId)) { "not a chosen channel" }
         if (!ready(c)) throw IOException("not signed in")
+        loadChat(c, chatId)
         val m = call(JSONObject().put("@type", "getMessage").put("chat_id", chatId).put("message_id", msgId))
         val content = m.getJSONObject("content")
         val (file, name) = when (content.optString("@type")) {
@@ -360,7 +420,7 @@ object Telegram {
         }.getOrNull()
 
         private fun prefix(offset: Long): Long = runCatching {
-            call(JSONObject().put("@type", "getFileDownloadedPrefixSize").put("file_id", fileId).put("offset", offset)).optLong("count")
+            call(JSONObject().put("@type", "getFileDownloadedPrefixSize").put("file_id", fileId).put("offset", offset)).let { it.optLong("size", it.optLong("count")) }   // fileDownloadedPrefixSize{size}; "count" before TDLib 1.8.?
         }.getOrDefault(0L)
 
         private fun serve(client: Socket) {

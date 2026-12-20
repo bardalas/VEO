@@ -319,7 +319,7 @@ function tgPane(){
     : lines(line({fid: 'tgIn', label: tr('tg.login'), note: tr('tg.loginNote'), value: s.state === 'starting' ? tr('tg.starting') : s.state === 'error' ? tr('tg.error') : '', attrs: 'data-act="tgIn"'})));
   const chats = tgChats();
   tgList ||= tgItems();
-  return section(tr('tg.chats'), (chats.length ? lines(chats.map(c => line({fid: 'tgc:' + c.id, label: esc(c.title), note: `<bdi dir="ltr">${esc(c.link)}</bdi>`,
+  return section(tr('tg.chats'), (chats.length ? lines(chats.map(c => line({fid: 'tgc:' + c.id, label: esc(c.title), note: c.folder ? esc(tr('tg.fromFolder')) : `<bdi dir="ltr">${esc(c.link)}</bdi>`,
         sw: !!c.on, attrs: `data-tgon="${c.id}"`}) + line({fid: 'tgr:' + c.id, label: '', value: tr('common.remove'), danger: true, attrs: `data-tgrm="${c.id}"`})).join('')) : '')
       + `<form class="addpl" id="tgf"><input class="field" id="tgl" dir="ltr" placeholder="${esc(tr('tg.addPh'))}" aria-label="${esc(tr('tg.addPh'))}">
         <button class="btn primary" data-fid="tgadd">${tr('common.add')}</button></form><p class="snote" id="tgmsg" role="status"></p>`, tr('tg.chatsNote'))
