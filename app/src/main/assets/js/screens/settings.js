@@ -15,7 +15,7 @@ import {UI_LANGS, tr} from '../i18n.js';
 import {LINK_PAGE, accountEmail, offerNumber, pairStart, pairWait, signOut, signedIn} from '../data/account.js';
 import {firstSync, sync} from '../data/sync.js';
 import {houseCan, houseFetch, houseTiles} from '../data/house.js';
-import {onTgState, tgAddChat, tgCan, tgChats, tgItems, tgLogin, tgLogout, tgPassword, tgPlay, tgScan, tgSetChat, tgState} from '../data/telegram.js';
+import {onTgState, tgAddChat, tgCan, tgChats, tgItems, tgLogin, tgLogout, tgPassword, tgPlay, tgScan, tgSearch, tgSetChat, tgState} from '../data/telegram.js';
 import {markHouse} from '../ui/rail.js';
 import {qrSvg} from '../ui/report.js';
 import {parseM3U, playlistCache, playlists, setPlaylists} from '../providers/live.js';
@@ -308,7 +308,7 @@ export function confirmed(b){
 /* ---------- Telegram (#533) ----------
    Signing in (a QR the phone scans, then the two-step password if the account has one), the channels the
    viewer added, and - while the source is being tried - their videos, each playing at a press. */
-let tgSay = '', tgList = null;
+let tgSay = '', tgList = null, tgFound = null;
 const tgSize = b => b > 1e9 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
 function tgPane(){
   const s = tgState();
@@ -324,6 +324,10 @@ function tgPane(){
         sw: !!c.on, attrs: `data-tgon="${c.id}"`}) + line({fid: 'tgr:' + c.id, label: '', value: tr('common.remove'), danger: true, attrs: `data-tgrm="${c.id}"`})).join('')) : '')
       + `<form class="addpl" id="tgf"><input class="field" id="tgl" dir="ltr" placeholder="${esc(tr('tg.addPh'))}" aria-label="${esc(tr('tg.addPh'))}">
         <button class="btn primary" data-fid="tgadd">${tr('common.add')}</button></form><p class="snote" id="tgmsg" role="status"></p>`, tr('tg.chatsNote'))
+    + section(tr('tg.find'), `<form class="addpl" id="tgsf"><input class="field" id="tgq" placeholder="${esc(tr('tg.findPh'))}" aria-label="${esc(tr('tg.find'))}">
+        <button class="btn primary" data-fid="tgfind">${tr('tg.findBtn')}</button></form><p class="snote" id="tgfmsg" role="status"></p>`
+      + (tgFound?.length ? lines(tgFound.map(f => line({fid: 'tgf:' + f.id, label: esc(f.title), note: `<bdi dir="ltr">@${esc(f.username)}</bdi> · ${esc(tr('tg.members', {n: f.members.toLocaleString()}))}`,
+          value: chats.some(c => c.id === f.id) ? tr('tg.have') : tr('common.add'), attrs: `data-tgpick="${esc(f.username)}"`})).join('')) : ''))
     + section(tr('tg.videos'), lines(line({fid: 'tgScan', label: tr('tg.scan'), value: tgSay || tr('tg.count', {n: tgList.length}), attrs: 'data-act="tgScan"'})
         + tgList.slice().sort((a, b) => b.date - a.date).slice(0, 60).map((it, i) => line({fid: 'tgv:' + it.chat + ':' + it.msg, label: `<bdi dir="auto">${esc(it.name || it.caption.split('\n')[0])}</bdi>`,
           note: esc(it.ct), value: tgSize(it.size), attrs: `data-tgplay="${it.chat}:${it.msg}"`})).join('')))
@@ -594,6 +598,24 @@ function wire(pane){
     const [chat, msg] = b.dataset.tgplay.split(':'), it = (tgList || []).find(x => String(x.chat) === chat && String(x.msg) === msg);
     if(it) tgPlay(it);
   });
+  pane.querySelectorAll('[data-tgpick]').forEach(b => b.onclick = async () => {
+    const say = b.querySelector('.sv span');
+    say.textContent = tr('common.loading');
+    try{ await tgAddChat('@' + b.dataset.tgpick); tgList = null; paintSettings(b.dataset.fid); }catch(e){ say.textContent = tr('tg.addFail'); }
+  });
+  const sf = $('#tgsf');
+  if(sf) sf.onsubmit = async e => {
+    e.preventDefault();
+    const q = $('#tgq').value.trim(), msg = $('#tgfmsg');
+    if(!q || sf.dataset.busy) return;
+    sf.dataset.busy = '1'; msg.textContent = tr('common.loading');
+    try{ tgFound = await tgSearch(q); }catch(err){ tgFound = []; }
+    delete sf.dataset.busy;
+    if(setTab !== 'telegram' || !sf.isConnected) return;
+    paintSettings(tgFound.length ? 'tgf:' + tgFound[0].id : 'tgfind');
+    const said = $('#tgfmsg');
+    if(said) said.textContent = tgFound.length ? '' : tr('tg.notFound');
+  };
   const pf = $('#tgpf');
   if(pf) pf.onsubmit = e => { e.preventDefault(); const v = $('#tgpw').value; if(v) tgPassword(v); $('#tgpw').value = ''; };
   const tf = $('#tgf');

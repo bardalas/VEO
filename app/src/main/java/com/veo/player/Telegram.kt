@@ -203,6 +203,27 @@ object Telegram {
     }
 
     /**
+     * Public channels whose name matches [q], as Telegram's own search finds them: [{id, title, username, members}].
+     * Only channels (never a person or a group); nothing is joined or added until the viewer picks one.
+     */
+    fun searchChats(c: Context, q: String): String {
+        if (!ready(c)) throw IOException("not signed in")
+        val ids = call(JSONObject().put("@type", "searchPublicChats").put("query", q).put("type_filter", JSONObject().put("@type", "searchChatTypeFilterChannel"))).optJSONArray("chat_ids") ?: JSONArray()
+        val out = JSONArray()
+        for (k in 0 until minOf(ids.length(), 20)) {
+            val chat = runCatching { call(JSONObject().put("@type", "getChat").put("chat_id", ids.getLong(k))) }.getOrNull() ?: continue
+            val t = chat.optJSONObject("type")
+            if (t?.optString("@type") != "chatTypeSupergroup" || !t.optBoolean("is_channel")) continue
+            val sg = runCatching { call(JSONObject().put("@type", "getSupergroup").put("supergroup_id", t.getLong("supergroup_id"))) }.getOrNull()
+            val user = sg?.optJSONObject("usernames")?.optJSONArray("active_usernames")?.optString(0).orEmpty()
+            if (user.isEmpty()) continue
+            out.put(JSONObject().put("id", chat.getLong("id")).put("title", chat.optString("title")).put("username", user)
+                .put("members", sg?.optInt("member_count") ?: 0))
+        }
+        return out.toString()
+    }
+
+    /**
      * Makes a chosen channel known to this run of TDLib. A channel that was never joined is known only from the search that
      * found it: after a restart getMessage and searchChatMessages answer "Chat not found" until it is found again.
      */

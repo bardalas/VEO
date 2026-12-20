@@ -611,6 +611,8 @@ class MainActivity : AppCompatActivity() {
         /** Reads what is new in the chosen channels ([deeper]: older messages too); answers their items. */
         @JavascriptInterface fun tgScan(deeper: Boolean, callbackId: String) =
             answer(callbackId) { check(!kidsProfile()); Telegram.scan(applicationContext, deeper = deeper) }
+        @JavascriptInterface fun tgSearch(q: String, callbackId: String) =
+            answer(callbackId) { check(!kidsProfile()); Telegram.searchChats(applicationContext, q) }
         @JavascriptInterface fun tgItems(): String = if (kidsProfile()) "[]" else Telegram.items(applicationContext)
         /** Plays a chosen channel's video: a local address that downloads from where the player reads. */
         @JavascriptInterface fun playTelegram(chatId: String, msgId: String, title: String, videoId: String, release: String, meta: String, pos: Long) {
@@ -622,7 +624,7 @@ class MainActivity : AppCompatActivity() {
             Thread {
                 val url = try { Telegram.open(applicationContext, chat, msg) } catch (t: Throwable) {
                     android.util.Log.w("Telegram", "open: ${t.message}")
-                    showStatus("e:tg", error = true); return@Thread
+                    runOnUiThread { showStatus(""); callPage("boothTgFailed") }; return@Thread   // the page plays the next source, or says so
                 }
                 runOnUiThread {
                     showStatus("")

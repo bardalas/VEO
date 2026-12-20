@@ -38,6 +38,8 @@ export async function tgScan(deeper = false){
   resolve();
   return list;
 }
+/** Public channels matching [q] (Telegram's own search; channels only): [{id, title, username, members}]. */
+export const tgSearch = q => nativeAsk('t', 30000, id => A().tgSearch(q, id)).then(s => json(s, []));
 /** The enabled channels' indexed videos: [{chat, msg, name, caption, size, dur, w, h, uid, date, ct}]. */
 export const tgItems = () => json(A()?.tgItems?.() || '[]', []);
 export const tgPlay = (it, title = it.name) =>

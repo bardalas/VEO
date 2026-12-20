@@ -89,7 +89,7 @@ const bestOf = (all, meta, type) => pickQ(all.filter(x => canPlay(x) && fitsTitl
 /** How good a source is to stream on a phone/TV: direct links first, then well-seeded 1080p. */
 export function rank(x){
   if(x.external) return -1;                      // a program page is never a playable stream
-  if(x.direct) return 1e9;
+  if(x.direct) return x.s?.tg ? 1e8 : 1e9;      // a link plays as it is; a Telegram file (#533) after it, before every torrent
   const seeds = x.seeds ?? 0;
   // Nobody is sharing it right now: it goes last and never plays by itself, but a documentary with one
   // seeder is all there is for that title, so it is still offered rather than hidden.
@@ -118,7 +118,21 @@ export const episodeLabel = (meta, v) => `${meta.name} S${v.season}E${epNum(v)}`
 /** The series whose episode is playing, so that the next one needs no second look-up. */
 let playingSeries = null;
 
-export function playStream(s, label, ctx){
+/* A Telegram file that cannot be opened (deleted, the channel gone, the account signed out) is not the end of it: the next best
+   source of the same list plays instead, and only when there is none is it said (#533). */
+let chosenFrom = [], tgTry = null;
+window.boothTgFailed = () => {
+  const t = tgTry;
+  tgTry = null;
+  endBusy();
+  if(!t) return window.boothTorrentStatus?.('e:tg', true);
+  t.tried.add(t.s);
+  const next = bestOf(t.list.filter(x => !t.tried.has(x.s)), t.ctx.meta, t.ctx.type);
+  if(!next) return window.boothTorrentStatus?.('e:tg', true);
+  playStream(next.s, t.label, t.ctx, t.tried);
+};
+
+export function playStream(s, label, ctx, tried = new Set()){
   endTaste();                    // the trailer's work is done the moment the title itself is asked for
   // Release/file name lets the app pick Hebrew subtitles timed for this exact release.
   const release = s.behaviorHints?.filename || (s.title || s.description || '').split('\n')[0] || '';
@@ -141,7 +155,7 @@ export function playStream(s, label, ctx){
   const done = progress[vid];
   const pos = ctx.fromStart || !(done && done.d && done.t < done.d - 60) ? 0 : Math.floor(done.t * 1000);
   if(s.externalUrl && s.externalUrl.startsWith('#')){ location.hash = s.externalUrl; return; }
-  if(s.tg && window.BoothAndroid){ startBusy(false); BoothAndroid.playTelegram(String(s.tg.chat), String(s.tg.msg), label, vid, release, meta, pos); }
+  if(s.tg && window.BoothAndroid){ tgTry = {s, label, ctx, tried, list: chosenFrom}; startBusy(false); BoothAndroid.playTelegram(String(s.tg.chat), String(s.tg.msg), label, vid, release, meta, pos); }
   else if(s.url && window.BoothAndroid){ startBusy(false); BoothAndroid.playUrl(s.url, label, vid, release, meta, pos); }
   else if(s.url || s.ytId) openPlayer(s, label, ctx);
   // a page on a service, not a video: it belongs to whatever opens that service on this device
@@ -187,6 +201,7 @@ window.boothNextEpisode = async (vid, raw) => {
   if(!live()) return;
   const best = bestOf(all);
   if(!best) return fail();
+  chosenFrom = all;
   playStream(best.s, episodeLabel(meta, ep), {videoId: vid, type, meta});
 };
 
@@ -257,6 +272,7 @@ export function renderStreams(box, all, pending, label, ctx, errors = [], retry,
   if(retryButton) retryButton.onclick = () => { if(isCurrent()) return retry?.(); };
   wireRemind(box, ctx);
   if(alt && rest.length) alt.innerHTML = `<div class="altlist"${wasOpen ? '' : ' hidden'}>${rest.slice(0, 40).map(x => `<button class="srow" data-i="${x.i}"><b>${x.q === 'Other' ? '—' : x.q}</b><span>${x.size ? fmtSize(x.size) : ''}</span><span>${x.direct ? tr('src.direct') : (x.seeds ?? 0) < 1 ? tr('src.weak') : '👤 ' + x.seeds}</span></button>`).join('')}</div>`;
+  chosenFrom = all;
   [box, alt].forEach(el => el?.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { if(isCurrent()) playStream(all[b.dataset.i].s, label, ctx); }));
   if(heldKey){
     const back = box.querySelector(heldKey) || alt?.querySelector(heldKey) || $('#altToggle');
