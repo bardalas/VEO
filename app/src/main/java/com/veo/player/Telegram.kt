@@ -342,6 +342,41 @@ object Telegram {
         return items(c)
     }
 
+    /**
+     * Looks for [query] in every enabled channel, however far back (a title page with no source asks this): Telegram's own
+     * search over captions and file names. What is found joins the index; the answer is the found items, with their channel.
+     */
+    fun find(c: Context, query: String): String {
+        if (!ready(c)) throw IOException("not signed in")
+        val chats = chats(c)
+        val idx = index(c)
+        val found = JSONArray()
+        for (i in 0 until chats.length()) {
+            val ch = chats.getJSONObject(i)
+            if (!ch.optBoolean("on", true)) continue
+            val id = ch.getLong("id")
+            loadChat(c, id)
+            val e = idx.optJSONObject(id.toString()) ?: JSONObject().put("items", JSONArray()).put("top", 0L).put("oldest", 0L)
+            val have = HashSet<Long>().apply { val a = e.getJSONArray("items"); for (k in 0 until a.length()) add(a.getJSONObject(k).getLong("msg")) }
+            for (filter in listOf("searchMessagesFilterVideo", "searchMessagesFilterDocument")) {
+                val r = runCatching {
+                    call(JSONObject().put("@type", "searchChatMessages").put("chat_id", id).put("query", query)
+                        .put("from_message_id", 0).put("offset", 0).put("limit", 30).put("filter", JSONObject().put("@type", filter)))
+                }.getOrElse { Log.w(TAG, "find $id: ${it.message}"); continue }
+                val msgs = r.optJSONArray("messages") ?: continue
+                for (k in 0 until msgs.length()) {
+                    val item = itemOf(id, msgs.getJSONObject(k)) ?: continue
+                    if (have.add(item.getLong("msg"))) e.getJSONArray("items").put(item)
+                    found.put(JSONObject(item.toString()).put("ct", ch.optString("title")))
+                }
+            }
+            if (!idx.has(id.toString())) e.put("title", ch.optString("title"))
+            idx.put(id.toString(), e)
+        }
+        synchronized(this) { indexFile(c).writeText(idx.toString()) }
+        return found.toString()
+    }
+
     /** Every enabled channel's indexed items, as the page reads them: [{chat, msg, name, caption, size, dur, w, h, uid, date}]. */
     fun items(c: Context): String {
         val chats = chats(c)

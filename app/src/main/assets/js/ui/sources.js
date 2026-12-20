@@ -370,7 +370,7 @@ export async function loadStreams({type, meta}, videoId, label, autoplay = false
   const addonWork = Promise.all(src.map(async a => {
     try{
       // Preserve the provider's existing 12s + retry budget, but bound the whole operation too.
-      const streams = await withDeadline(() => fetchStreams(a, type, videoId), 30000);
+      const streams = await withDeadline(() => fetchStreams(a, type, videoId, true), 30000);   // deep: a title's page may search Telegram's channels for it
       if(!current()) return;
       for(const s of streams) all.push(parseStream(s, a.manifest.name, all.length));
     }catch(e){

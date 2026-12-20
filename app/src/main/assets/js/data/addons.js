@@ -201,8 +201,8 @@ const memPut = (map, key, value) => {
 };
 export const streamCache = new Map();                              // "add-on|type|id" -> {at, p}
 export const STREAM_TTL = 10 * 60e3;
-export function fetchStreams(a, type, videoId){
-  if(a.localStreams) return Promise.resolve(a.localStreams(type, videoId));   // the device's own (data/telegram.js): never kept
+export function fetchStreams(a, type, videoId, deep = false){
+  if(a.localStreams) return Promise.resolve(a.localStreams(type, videoId, deep));   // the device's own (data/telegram.js): never kept
   const key = `${a.base}|${type}|${videoId}`;
   const hit = streamCache.get(key);
   if(hit && Date.now() - hit.at < STREAM_TTL) return hit.p;

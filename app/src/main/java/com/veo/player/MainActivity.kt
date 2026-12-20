@@ -613,6 +613,8 @@ class MainActivity : AppCompatActivity() {
             answer(callbackId) { check(!kidsProfile()); Telegram.scan(applicationContext, deeper = deeper) }
         @JavascriptInterface fun tgSearch(q: String, callbackId: String) =
             answer(callbackId) { check(!kidsProfile()); Telegram.searchChats(applicationContext, q) }
+        @JavascriptInterface fun tgFind(q: String, callbackId: String) =
+            answer(callbackId) { check(!kidsProfile()); Telegram.find(applicationContext, q) }
         @JavascriptInterface fun tgItems(): String = if (kidsProfile()) "[]" else Telegram.items(applicationContext)
         /** Plays a chosen channel's video: a local address that downloads from where the player reads. */
         @JavascriptInterface fun playTelegram(chatId: String, msgId: String, title: String, videoId: String, release: String, meta: String, pos: Long) {

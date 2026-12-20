@@ -141,8 +141,37 @@ export function tgBoot(){
 
 /* ---------- as an add-on: streams for a title's card, and a row of what is new ---------- */
 const human = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
-/** The streams a title (or an episode, "tt…:season:episode") has in Telegram, in the shape every add-on's are. */
-function tgStreams(type, videoId){
+/* ---------- a title nobody has: looked for in the channels by its name ----------
+   The index holds each channel's newest videos only. A title's page that finds nothing asks the channels themselves for
+   the title's name (Telegram's search, however far back) - once a title a session, and only from its page, never for a
+   row of posters. What is found joins the index under that title when its name is that title's. */
+const deepAsked = new Map();
+const plain = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+async function tgDeep(type, id){
+  const name = heTitle(id, '') || match[[...Object.keys(match)].find(k => match[k]?.id === id)]?.name || '';
+  if(!name || !A()?.tgFind) return;
+  if(!deepAsked.has(id)) deepAsked.set(id, nativeAsk('t', 60000, cb => A().tgFind(name, cb)).then(s => json(s, [])).catch(() => []));
+  const found = await deepAsked.get(id), want = plain(name);
+  let added = false;
+  for(const it of found){
+    const p = parseName(it);
+    if(!p || (p.episode ? 'series' : 'movie') !== type) continue;
+    const got = plain(p.title);
+    if(!got || !(got === want || (want.length > 3 && (got.includes(want) || want.includes(got))))) continue;
+    if(!match[keyOf(p)]?.id) match[keyOf(p)] = {id, type, name, poster: `https://images.metahub.space/poster/medium/${id}/img`, year: ''};
+    if(!items.some(x => x.it.chat === it.chat && x.it.msg === it.msg)) items.push({it, p});
+    added = true;
+  }
+  if(added){ store.lazy('tgMatch', capMap(match, 3000)); index(); }
+}
+
+/** The streams a title (or an episode, "tt…:season:episode") has in Telegram, in the shape every add-on's are. [deep]: from the
+    title's own page - when the index has nothing, the channels are searched for it (tgDeep). */
+async function tgStreams(type, videoId, deep){
+  if(deep && !streamsOf(type, videoId).length) await tgDeep(type, videoId.split(':')[0]);
+  return streamsOf(type, videoId);
+}
+function streamsOf(type, videoId){
   const [id, season, episode] = videoId.split(':');
   return (byTitle.get(id) || [])
     .filter(({p}) => type === 'movie' ? !p.episode : p.season === +season && p.episode === +episode)
