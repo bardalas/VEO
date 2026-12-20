@@ -24,8 +24,12 @@ export function setAvail(key, ok, sure = false){
   const none = isNoSrc(avail[key]);
   document.querySelectorAll(`[data-avail="${key}"]`).forEach(el => {
     if(none && el.contains(document.activeElement) && document.documentElement.dataset.nosrc === 'hide')
-      (el.nextElementSibling || el.previousElementSibling)?.focus();
-    el.classList.toggle('nosrc', none && !el.querySelector('.svcbadge'));   // on a service of the viewer's: watchable there
+      [...el.parentElement.children].filter(k => k !== el && k.matches('.poster:not(.nosrc)'))   // the nearest title still shown
+        .sort((x, y) => Math.abs([...el.parentElement.children].indexOf(x) - [...el.parentElement.children].indexOf(el)) - Math.abs([...el.parentElement.children].indexOf(y) - [...el.parentElement.children].indexOf(el)))[0]?.focus();
+    const off = none && !el.querySelector('.svcbadge');      // on a service of the viewer's: watchable there
+    el.classList.toggle('nosrc', off);
+    // said as an attribute too: hidden titles ([data-nosrc="hide"]) leave the rows, and the remote's map of them (ui/tvnav.js) watches this
+    el.toggleAttribute('data-ns', off);
   });
   // one empty answer is not enough to hide a title (an add-on can answer empty for a moment): once more, soon
   if(!ok && !none) setTimeout(() => { if(document.querySelector(`[data-avail="${key}"]`) && !availKnown(key)){ availPending.add(key); if(!availBusy) availFlush(); } }, RECHECK_MS);

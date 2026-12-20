@@ -127,7 +127,7 @@ html[data-device="phone"] .desc .readmore{display:inline}          /* a finger c
 /* titles without any source */
 .poster.nosrc .art{filter:grayscale(1);opacity:.35}
 .poster.nosrc .t,.poster.nosrc .y{opacity:.45}
-[data-nosrc="hide"] .poster.nosrc{display:none}
+[data-nosrc="hide"] .poster.nosrc:not(.spot){display:none}   /* never the one the remote is on: it would vanish under it */
 .note{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 .page h1,.row h2{overflow-wrap:anywhere}
 .err{color:var(--err);font-size:14px}

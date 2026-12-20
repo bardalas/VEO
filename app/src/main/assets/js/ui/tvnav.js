@@ -133,7 +133,7 @@ new MutationObserver(muts => {
     const changed = m.type !== 'childList' || (!inTrim(m.target) && [...m.addedNodes, ...m.removedNodes].some(n => !cosmetic(n)));
     if(changed){ pendingLook = requestAnimationFrame(lookAgain); return; }
   }
-}).observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden']});
+}).observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'data-ns']});   // data-ns: a title found to have no source, hidden in that mode (data/availability.js)
 addEventListener('hashchange', forgetRows);
 export const centerX = el => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
 /** Where to land in [row] when arriving from [from]: a season menu's chosen season, else the item nearest across. */
