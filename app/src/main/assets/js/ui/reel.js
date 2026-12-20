@@ -119,10 +119,14 @@ function turn(strip, el){
   const wide = strip.clientWidth;                    // the row's own width: the wheel turns inside it
   /* The titles stand in a line in document order, so the row's two ends are its first title and its last: measuring
      those two, not all of them, is what a press costs - an endless row grows to hundreds of titles. */
-  const first = strip.querySelector(':scope > .poster');
+  // a title that is hidden (Settings: titles with no source hidden, [data-nosrc="hide"]) has no place: it measures 0 at 0, and taken
+  // for an end it moved the whole row off the screen - the remote's title with it
+  const shown = k => k.classList.contains('poster') && k.offsetWidth > 0;
+  let first = strip.firstElementChild;
+  while(first && !shown(first)) first = first.nextElementSibling;
   if(!first) return 0;
   let last = strip.lastElementChild;
-  while(last && !last.classList.contains('poster')) last = last.previousElementSibling;
+  while(last && !shown(last)) last = last.previousElementSibling;
   const ends = [first, last];
   const lo = Math.min(...ends.map(k => k.offsetLeft));
   const hi = Math.max(...ends.map(k => k.offsetLeft + k.offsetWidth));
