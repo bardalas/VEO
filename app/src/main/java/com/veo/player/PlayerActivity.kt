@@ -98,6 +98,18 @@ class PlayerActivity : AppCompatActivity() {
             "המקור לא מספק וידאו בקצב מספיק. אפשר לנסות שוב או לחזור ולבחור מקור אחר."
         )
     }
+    /** A live channel that played and then stopped receiving (#546): nothing else ends the spinner - liveStartTimeout is
+     *  for a channel that never started, vodStallTimeout leaves live alone. Back to the live edge on its own, three times,
+     *  then the error panel says so. */
+    private var liveStalls = 0
+    private val liveStallTimeout = Runnable {
+        if (!live || !liveReady || player?.playbackState != Player.STATE_BUFFERING) return@Runnable
+        if (liveStalls < 3) {
+            liveStalls++
+            showMessage("השידור נתקע, מתחבר מחדש… ($liveStalls/3)", 3_500)
+            restartPlayer(0)
+        } else showErrorPanel("השידור נתקע", "הערוץ הפסיק לשדר. נסה שוב או עבור לערוץ אחר.")
+    }
     /** What is playing, so the app can offer "continue watching" (written to shared preferences). */
     private val watchId get() = intent.getStringExtra("vid") ?: ""
     /** A series: the episode after this one, as the page found it (its id, and how it is called) - blank
@@ -1236,6 +1248,7 @@ class PlayerActivity : AppCompatActivity() {
         if (player != null) return
         handler.removeCallbacks(liveStartTimeout)
         handler.removeCallbacks(vodStallTimeout)
+        handler.removeCallbacks(liveStallTimeout)
         liveReady = false
         val src = sources[index]
         // a past programme is the same channel's archive, asked for by the minute it started
@@ -1367,6 +1380,7 @@ class PlayerActivity : AppCompatActivity() {
                         // Once ordinary HTTP/DRM VOD has played successfully, a long rebuffer is a source/network
                         // problem, not a reason to flicker forever. Give short stalls room to recover, then make the
                         // state explicit and let the viewer decide whether to retry or choose another source.
+                        if (live && liveReady && state == Player.STATE_BUFFERING) repost(liveStallTimeout, 12_000)
                         if (!live && liveReady && state == Player.STATE_BUFFERING &&
                             !intent.getBooleanExtra("torrent", false)) {
                             repost(vodStallTimeout, 25_000)
@@ -1379,6 +1393,8 @@ class PlayerActivity : AppCompatActivity() {
                         liveReady = true
                         handler.removeCallbacks(liveStartTimeout)
                         handler.removeCallbacks(vodStallTimeout)
+                        handler.removeCallbacks(liveStallTimeout)
+                        liveStalls = 0
                         hideErrorPanel()
                         if (retries > 0) { retries = 0; handler.postDelayed(hideOsd, 1_500) }
                     }
@@ -2565,6 +2581,7 @@ class PlayerActivity : AppCompatActivity() {
         android.util.Log.w("VEO-player", "error ${error.errorCodeName}: ${generateSequence<Throwable>(error) { it.cause }.mapNotNull { it.message }.joinToString(" / ").take(200)}")
         handler.removeCallbacks(liveStartTimeout)
         handler.removeCallbacks(vodStallTimeout)
+        handler.removeCallbacks(liveStallTimeout)
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             restartPlayer(0)   // rejoin the live edge now
             return
@@ -2904,6 +2921,7 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacks(liveSyncTick)
         stopNextFill()                              // the next episode is not started from a screen nobody is looking at
         handler.removeCallbacks(vodStallTimeout)
+        handler.removeCallbacks(liveStallTimeout)
         // the car's screen is showing the picture: the player goes on, with the phone's screen off
         if (CarHub.onCar()) { player?.let { saveProgress(it.currentPosition, it.duration) }; return }
         player?.let { resumePosition = it.currentPosition; saveProgress(it.currentPosition, it.duration); it.release() }
