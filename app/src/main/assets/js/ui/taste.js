@@ -1,6 +1,9 @@
 /* The taste: a few seconds of a title's trailer, playing inside whatever picture it belongs to. */
 import {$} from '../core/dom.js';
 import {IS_TV_DEVICE, settings} from '../core/settings.js';
+/** A box with little memory (2 GB): no trailer playing inside the page. The bedroom box ran out of memory with one:
+ *  the page grew to 550 MB and every press waited. */
+const LOW_RAM = (() => { try{ const mb = window.BoothAndroid?.ramMb?.() || 0; return mb > 0 && mb < 3000; }catch(e){ return false; } })();
 import {store} from '../core/store.js';
 
 /** A title's trailer on YouTube, if it came with one. */
@@ -48,7 +51,7 @@ const TASTE_OFF_MS = 7 * 24 * 3600e3;
 export function startTaste(hostSel, yt, delay = 1500, quiet = false){
   endTaste();
   delay = Math.max(delay, MIN_START_MS);
-  if(!yt || settings.preview === 'off' || Date.now() - store.get('tasteOff', 0) < TASTE_OFF_MS || !IS_TV_DEVICE || document.getElementById('acctgate')) return;   // never behind the sign-in screen     // a television only: a phone plays no trailers of its own accord
+  if(!yt || LOW_RAM || settings.preview === 'off' || Date.now() - store.get('tasteOff', 0) < TASTE_OFF_MS || !IS_TV_DEVICE || document.getElementById('acctgate')) return;   // never behind the sign-in screen     // a television only: a phone plays no trailers of its own accord
   if(settings.preview === 'quiet') quiet = true;     // the viewer asked for trailers without sound, everywhere
   tasteTimer = setTimeout(() => {
     const host = $(hostSel);
