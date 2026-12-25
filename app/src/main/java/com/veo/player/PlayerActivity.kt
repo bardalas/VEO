@@ -107,7 +107,8 @@ class PlayerActivity : AppCompatActivity() {
         if (liveStalls < 3) {
             liveStalls++
             showMessage("השידור נתקע, מתחבר מחדש… ($liveStalls/3)", 3_500)
-            restartPlayer(0)
+            // a programme from the archive starts again from where the picture is (or where it was asked to go); live, the edge
+            if (catchUp != null) playAt(if (aimActive()) aimAt else posEpochMs()) else restartPlayer(0)
         } else showErrorPanel("השידור נתקע", "הערוץ הפסיק לשדר. נסה שוב או עבור לערוץ אחר.")
     }
     /** What is playing, so the app can offer "continue watching" (written to shared preferences). */
@@ -2259,7 +2260,12 @@ class PlayerActivity : AppCompatActivity() {
     /** Whether the minute [t] is in what the catch-up player already holds. */
     private fun inCatchUp(p: ExoPlayer, t: Long): Boolean {
         val rel = relPosition(p, t)
-        return rel >= 0 && (p.duration == C.TIME_UNSET || rel < p.duration - 2_000)
+        if (rel < 0) return false
+        // An archive served as a sliding playlist (utc=, timeshift) grows at the pace it plays: ahead of what has arrived
+        // there is nothing to seek to yet. A seek there spun for ten minutes on the living-room box (#546); from that minute,
+        // as a fresh archive request, plays in a second or two.
+        if (p.isCurrentMediaItemDynamic && rel > p.currentPosition) return rel <= p.bufferedPosition - 1_000
+        return p.duration == C.TIME_UNSET || rel < p.duration - 2_000
     }
 
     /** How far behind the true present a live stream plays when it is "live": the player keeps some seconds in hand,
