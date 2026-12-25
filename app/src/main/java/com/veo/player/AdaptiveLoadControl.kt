@@ -71,11 +71,15 @@ class AdaptiveLoadControl(
         bufferedDurationUs: Long): Boolean = base.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
+        /* What is held is counted in bytes, not only in seconds. The seconds were worked out from a stream rate that is
+           often not known (a torrent's file, assumed 4 Mbit/s): a 10 Mbit/s episode held 120-190 s of it - more than the
+           box's whole 256 MB heap - and the player died of it mid-episode (OutOfMemoryError on the living-room box). */
+        val held = base.getAllocator(parameters.playerId).totalBytesAllocated.toLong()
+        if (held >= HARD_CAP && parameters.bufferedDurationUs >= MIN_HELD_US) return false
         if (base.shouldContinueLoading(parameters)) return true
         if (!enabled()) return false
         val ceilingUs = ceilingUs(lineBps(), streamBps())
-        // the ceiling is already what fits in CAP_BYTES at this stream's rate (ceilingUs): no second count of memory
-        return parameters.bufferedDurationUs < ceilingUs
+        return parameters.bufferedDurationUs < ceilingUs && held < HARD_CAP
     }
 
     companion object {
@@ -85,6 +89,10 @@ class AdaptiveLoadControl(
         const val CAP_BYTES = 96L * 1024 * 1024
         const val FAST = 3.0
         private const val UNKNOWN_STREAM_BPS = 4_000_000L      // when the stream's rate is not known: a modest one
+        /** Never more than this held in memory, whatever the seconds say: a third of the heap, at most CAP_BYTES. */
+        val HARD_CAP: Long = minOf(CAP_BYTES, Runtime.getRuntime().maxMemory() / 3)
+        /** ... except that the first seconds are always fetched, or a film too heavy for the cap would never play. */
+        const val MIN_HELD_US = 8_000_000L
 
         /** The ceiling in microseconds for a line and a stream - 0 when there is nothing to add to the default's. */
         fun ceilingUs(lineBps: Long, streamBps: Long): Long {

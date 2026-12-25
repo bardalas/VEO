@@ -1138,6 +1138,16 @@ class PlayerActivity : AppCompatActivity() {
         // the film plays on with no subtitles until the viewer picks them a second time.
         if (captions != null) repost(tickCaptions, 0)
         if (nextVid.isNotEmpty() && !live) repost(watchEnd, 1_000)
+        if (!live) repost(saveTick, SAVE_EVERY_MS)
+    }
+
+    /* Where the viewer is, written every half minute as well as when the player is left: a player that dies (the box ran
+       out of memory mid-episode) never reaches onPause, and the episode it was on was left with no trace at all. */
+    private val SAVE_EVERY_MS = 30_000L
+    private val saveTick: Runnable = Runnable {
+        val p = player ?: return@Runnable                  // released: onStart starts it again
+        if (p.isPlaying) saveProgress(p.currentPosition, p.duration)
+        handler.postDelayed(saveTick, SAVE_EVERY_MS)
     }
 
     /* ---------- a series: the next episode ---------- */
@@ -1166,7 +1176,7 @@ class PlayerActivity : AppCompatActivity() {
         if (toNext) return
         val box = findViewById<View>(R.id.nextbox)
         findViewById<TextView>(R.id.nextName).text = nextMeta?.optString("nextName").orEmpty()
-        if (ended && nextFill == null) startNextFill()
+        if (nextFill == null) startNextFill()           // it counts down from the moment it is up, not only once the episode ended
         paintNext()
         box.setOnClickListener { goNext() }
         if (box.visibility != View.VISIBLE) {
@@ -1182,7 +1192,12 @@ class PlayerActivity : AppCompatActivity() {
 
     /** The button as it stands while the episode still plays: the accent, all of it. */
     private fun idleNextButton() {
-        findViewById<TextView>(R.id.nextGo).apply { setBackgroundColor(skin.accent); setTextColor(skin.onAccent) }
+        findViewById<TextView>(R.id.nextGo).apply { background = rounded(skin.accent, 12f); setTextColor(skin.onAccent) }
+    }
+
+    /** A plain colour with rounded corners ([r] in dp). */
+    private fun rounded(color: Int, r: Float) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color); cornerRadius = r * resources.displayMetrics.density
     }
 
     /**
@@ -1192,17 +1207,13 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun startNextFill() {
         val go = findViewById<TextView>(R.id.nextGo)
-        val track = android.graphics.drawable.GradientDrawable().apply {
-            setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(skin.light, 0x2E))
-        }
-        val full = android.graphics.drawable.GradientDrawable().apply {
-            setColor(androidx.core.graphics.ColorUtils.blendARGB(skin.accent, skin.night, 0.35f))
-        }
+        val track = rounded(androidx.core.graphics.ColorUtils.setAlphaComponent(skin.light, 0x2E), 12f)
+        val full = rounded(androidx.core.graphics.ColorUtils.blendARGB(skin.accent, skin.night, 0.35f), 12f)
         val clip = android.graphics.drawable.ClipDrawable(full,
             if (skin.rtl) android.view.Gravity.RIGHT else android.view.Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL)
         go.background = android.graphics.drawable.LayerDrawable(arrayOf(track, clip))
         go.setTextColor(skin.light)
-        nextFill = android.animation.ValueAnimator.ofInt(0, 10_000).apply {
+        nextFill = android.animation.ValueAnimator.ofInt(10_000, 0).apply {          // full, emptying as the seconds go
             duration = NEXT_FILL_MS
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { clip.level = it.animatedValue as Int }
@@ -1451,14 +1462,14 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<View>(R.id.errbox).apply { layoutDirection = dir; setBackgroundColor(fade(skin.night, 0xF0)) }
         findViewById<View>(R.id.nextbox).apply {
             layoutDirection = dir
-            setBackgroundColor(fade(skin.night, 0xF0))
+            background = rounded(fade(skin.night, 0xF0), 18f)
             // the corner the writing ends in: bottom left in Hebrew
             (layoutParams as android.widget.FrameLayout.LayoutParams).gravity =
                 android.view.Gravity.BOTTOM or (if (skin.rtl) android.view.Gravity.LEFT else android.view.Gravity.RIGHT)
         }
         findViewById<TextView>(R.id.nextLbl).setTextColor(skin.muted)
         findViewById<TextView>(R.id.nextName).setTextColor(skin.light)
-        findViewById<TextView>(R.id.nextGo).apply { setBackgroundColor(skin.accent); setTextColor(skin.onAccent) }
+        findViewById<TextView>(R.id.nextGo).apply { background = rounded(skin.accent, 12f); setTextColor(skin.onAccent) }
         findViewById<TextView>(R.id.chNum).apply { setBackgroundColor(skin.accent); setTextColor(skin.onAccent) }
         findViewById<TextView>(R.id.chName).setTextColor(skin.light)
         findViewById<TextView>(R.id.nowTitle).setTextColor(skin.light)

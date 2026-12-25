@@ -1030,7 +1030,7 @@ test('the player info bar is sized by screen (a phone much lower than a televisi
   assert.match(phone, /name="info_pad_v">6dp/);
   assert.match(tv, /name="info_pad_v">9dp/);
   assert.match(k, /private fun startNextFill\(\)/);
-  assert.match(k, /if \(ended && nextFill == null\) startNextFill\(\)/);
+  assert.match(k, /if \(nextFill == null\) startNextFill\(\)/);   // it counts down from the moment it is up
   assert.doesNotMatch(k, /nextCount/);
 });
 
