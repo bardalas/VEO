@@ -1391,6 +1391,7 @@ class PlayerActivity : AppCompatActivity() {
                             if (o != C.TIME_UNSET && o in 1_000L..30_000L) liveEdge = o           // where "live" sits on this channel
                         }
                         if (state != Player.STATE_READY) return
+                        if (catchUp != null) player?.let { slidingArchive = it.isCurrentMediaItemDynamic }
                         liveReady = true
                         handler.removeCallbacks(liveStartTimeout)
                         handler.removeCallbacks(vodStallTimeout)
@@ -2283,16 +2284,27 @@ class PlayerActivity : AppCompatActivity() {
         showBanner()
     }
 
+    /** Whether this channel's archive comes as a playlist that slides from the minute asked for (utc=, timeshift): seen
+     *  on the last catch-up that played, else guessed from the address. */
+    private var slidingArchive: Boolean? = null
+    private fun archiveSlides(): Boolean = slidingArchive ?: archList(sources[index]).getOrNull(archTry)
+        ?.let { "utc=" in it || "/timeshift/" in it || "timeshift_abs" in it } ?: false
+
     /** Play the archive from the minute [atMs] - to the present, or three hours on, whichever is nearer. */
     private fun playAt(atMs: Long) {
         val nowSec = System.currentTimeMillis() / 1000
         val from = atMs / 1000
-        val start = (atMs - PRE_MS) / 1000
+        // A finished recording opens a little before the minute and is sought into, so a few presses back are in hand.
+        // A sliding one plays from where its window ENDS - the minute asked for - less the seconds the player keeps
+        // behind an edge, and grows only as it plays: asked from 40s before, a press forward landed 40s back, and a
+        // seek to the minute ran past the window's end (#546). So it is asked from that much after the minute.
+        val sliding = archiveSlides()
+        val start = (if (sliding) atMs + liveEdgeMs() else atMs - PRE_MS) / 1000
         val dur = minOf(3 * 3600L, nowSec - start)
         if (dur < 30) return goLive()
         val prog = guides[sources[index].epg]?.firstOrNull { from in it.from until it.to }
         catchUp = Prog(start, start + dur, prog?.name ?: "")
-        catchSeekMs = atMs - start * 1000
+        catchSeekMs = if (sliding) 0L else atMs - start * 1000
         walking = false; walkAt = null; pendingAt = -1
         archTry = 0; retries = 0
         restartPlayer(150)
@@ -2548,6 +2560,7 @@ class PlayerActivity : AppCompatActivity() {
         if (sources.size < 2) return
         handler.removeCallbacks(liveScrubTick); liveScrubAt = -1L   // a run on the old channel is not carried to the new one
         catchUp = null                                           // another channel starts at its live edge
+        slidingArchive = null                                    // ... and its archive may come another way
         aimAt = -1L
         walking = false
         walkAt = null
