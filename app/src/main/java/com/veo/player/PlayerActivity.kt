@@ -2506,6 +2506,12 @@ class PlayerActivity : AppCompatActivity() {
         val target = (if (pendingAt > 0) pendingAt else if (aimActive()) aimAt else posEpochMs()) + direction * step
         val c = catchUp
         if (direction > 0 && target >= nowMs - liveEdgeMs() - 3_000) {       // forward into the present: the live edge
+            // already there: nothing to move to. A seek to the edge it is standing on made the stream lose its place and
+            // spin for ten minutes on the living-room box (#546) - say so and leave the picture alone
+            if (c == null && pendingAt <= 0 && !aimActive() && nowMs - posEpochMs() <= liveEdgeMs() + 8_000) {
+                if (!held) showMessage("כבר בשידור חי", 1_500)
+                return
+            }
             if (!held) showSeekSign(direction * step, nowMs)                 // a held run says where it is in the banner, not in the middle of the picture
             aimAt = -1L
             if (c != null || pendingAt > 0) goLive() else p.seekToDefaultPosition()
