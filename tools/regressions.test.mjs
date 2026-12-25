@@ -657,7 +657,7 @@ test('live TV: a short press walks the guide, a held key scrubs, and the bar is 
   assert.match(kt, /bar\.markLabel = clock24s\.format\(java\.util\.Date\(at\)\)/);                               // the time beside the arrow
   assert.doesNotMatch(kt, /מאחורי השידור החי|timelineSpanMs|הציר:/);                      // no "N seconds behind live" captions, no ruler
   assert.match(bar, /var marker = -1/); assert.match(bar, /var markLabel/);
-  assert.match(kt, /catchSeekMs = atMs - start \* 1000/);                                 // the archive opens a little before the minute asked for
+  assert.match(kt, /catchSeekMs = if \(sliding\) 0L else atMs - start \* 1000/);         // a finished archive opens a little before the minute; a sliding one at it (#546)
 });
 
 test('The taste asks for 720p and starts loading soon after the remote rests', async () => {
