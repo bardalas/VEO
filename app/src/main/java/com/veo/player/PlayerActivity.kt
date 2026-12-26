@@ -98,6 +98,19 @@ class PlayerActivity : AppCompatActivity() {
             "המקור לא מספק וידאו בקצב מספיק. אפשר לנסות שוב או לחזור ולבחור מקור אחר."
         )
     }
+    /** A live channel that played and then stopped receiving (#546): nothing else ends the spinner - liveStartTimeout is
+     *  for a channel that never started, vodStallTimeout leaves live alone. Back to the live edge on its own, three times,
+     *  then the error panel says so. */
+    private var liveStalls = 0
+    private val liveStallTimeout = Runnable {
+        if (!live || !liveReady || player?.playbackState != Player.STATE_BUFFERING) return@Runnable
+        if (liveStalls < 3) {
+            liveStalls++
+            showMessage("השידור נתקע, מתחבר מחדש… ($liveStalls/3)", 3_500)
+            // a programme from the archive starts again from where the picture is (or where it was asked to go); live, the edge
+            if (catchUp != null) playAt(if (aimActive()) aimAt else posEpochMs()) else restartPlayer(0)
+        } else showErrorPanel("השידור נתקע", "הערוץ הפסיק לשדר. נסה שוב או עבור לערוץ אחר.")
+    }
     /** What is playing, so the app can offer "continue watching" (written to shared preferences). */
     private val watchId get() = intent.getStringExtra("vid") ?: ""
     /** A series: the episode after this one, as the page found it (its id, and how it is called) - blank
@@ -110,7 +123,7 @@ class PlayerActivity : AppCompatActivity() {
      * The button's fill, once this episode has ended: it runs for the time the viewer has to press the button, and when it is
      * full the next episode starts by itself. Null while the episode has not ended (or the viewer has put the card away).
      */
-    private var nextFill: android.animation.ValueAnimator? = null
+    private var nextFill: Runnable? = null
     /** How long the viewer has to press it before the next episode starts by itself. */
     private val NEXT_FILL_MS = 10_000L
     /** Leaving for the next episode: this one counts as watched to the end, and its torrent is already let go. */
@@ -1125,6 +1138,16 @@ class PlayerActivity : AppCompatActivity() {
         // the film plays on with no subtitles until the viewer picks them a second time.
         if (captions != null) repost(tickCaptions, 0)
         if (nextVid.isNotEmpty() && !live) repost(watchEnd, 1_000)
+        if (!live) repost(saveTick, SAVE_EVERY_MS)
+    }
+
+    /* Where the viewer is, written every half minute as well as when the player is left: a player that dies (the box ran
+       out of memory mid-episode) never reaches onPause, and the episode it was on was left with no trace at all. */
+    private val SAVE_EVERY_MS = 30_000L
+    private val saveTick: Runnable = Runnable {
+        val p = player ?: return@Runnable                  // released: onStart starts it again
+        if (p.isPlaying) saveProgress(p.currentPosition, p.duration)
+        handler.postDelayed(saveTick, SAVE_EVERY_MS)
     }
 
     /* ---------- a series: the next episode ---------- */
@@ -1153,7 +1176,7 @@ class PlayerActivity : AppCompatActivity() {
         if (toNext) return
         val box = findViewById<View>(R.id.nextbox)
         findViewById<TextView>(R.id.nextName).text = nextMeta?.optString("nextName").orEmpty()
-        if (ended && nextFill == null) startNextFill()
+        if (nextFill == null) startNextFill()           // it counts down from the moment it is up, not only once the episode ended
         paintNext()
         box.setOnClickListener { goNext() }
         if (box.visibility != View.VISIBLE) {
@@ -1169,7 +1192,12 @@ class PlayerActivity : AppCompatActivity() {
 
     /** The button as it stands while the episode still plays: the accent, all of it. */
     private fun idleNextButton() {
-        findViewById<TextView>(R.id.nextGo).apply { setBackgroundColor(skin.accent); setTextColor(skin.onAccent) }
+        findViewById<TextView>(R.id.nextGo).apply { background = rounded(skin.accent, 12f); setTextColor(skin.onAccent) }
+    }
+
+    /** A plain colour with rounded corners ([r] in dp). */
+    private fun rounded(color: Int, r: Float) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color); cornerRadius = r * resources.displayMetrics.density
     }
 
     /**
@@ -1179,35 +1207,29 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun startNextFill() {
         val go = findViewById<TextView>(R.id.nextGo)
-        val track = android.graphics.drawable.GradientDrawable().apply {
-            setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(skin.light, 0x2E))
-        }
-        val full = android.graphics.drawable.GradientDrawable().apply {
-            setColor(androidx.core.graphics.ColorUtils.blendARGB(skin.accent, skin.night, 0.35f))
-        }
+        val track = rounded(androidx.core.graphics.ColorUtils.setAlphaComponent(skin.light, 0x2E), 12f)
+        val full = rounded(androidx.core.graphics.ColorUtils.blendARGB(skin.accent, skin.night, 0.35f), 12f)
         val clip = android.graphics.drawable.ClipDrawable(full,
             if (skin.rtl) android.view.Gravity.RIGHT else android.view.Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL)
         go.background = android.graphics.drawable.LayerDrawable(arrayOf(track, clip))
         go.setTextColor(skin.light)
-        nextFill = android.animation.ValueAnimator.ofInt(0, 10_000).apply {
-            duration = NEXT_FILL_MS
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { clip.level = it.animatedValue as Int }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                private var cancelled = false
-                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (cancelled) return
-                    nextFill = null
-                    goNext()
-                }
-            })
-            start()
+        // Timed by the clock, not by an animator: an animator's length is multiplied by the system's animation scale, and on
+        // the living-room box that is 0.5 - the ten seconds ran out in five (at 0 they would not have been there at all).
+        val began = android.os.SystemClock.uptimeMillis()
+        val tick = object : Runnable {
+            override fun run() {
+                if (nextFill !== this) return
+                val left = NEXT_FILL_MS - (android.os.SystemClock.uptimeMillis() - began)
+                clip.level = (10_000 * left.coerceAtLeast(0) / NEXT_FILL_MS).toInt()     // full, emptying as the seconds go
+                if (left <= 0) { nextFill = null; goNext() } else handler.postDelayed(this, 40)
+            }
         }
+        nextFill = tick
+        tick.run()
     }
 
     private fun stopNextFill() {
-        nextFill?.cancel()
+        nextFill?.let { handler.removeCallbacks(it) }
         nextFill = null
         idleNextButton()
     }
@@ -1221,7 +1243,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun goNext() {
         if (toNext) return
         toNext = true
-        nextFill?.cancel()
+        nextFill?.let { handler.removeCallbacks(it) }
         nextFill = null
         player?.let { saveProgress(it.duration, it.duration) }
         // The torrent is let go now, not when this screen is gone: the next episode may well be in the
@@ -1236,6 +1258,7 @@ class PlayerActivity : AppCompatActivity() {
         if (player != null) return
         handler.removeCallbacks(liveStartTimeout)
         handler.removeCallbacks(vodStallTimeout)
+        handler.removeCallbacks(liveStallTimeout)
         liveReady = false
         val src = sources[index]
         // a past programme is the same channel's archive, asked for by the minute it started
@@ -1367,6 +1390,7 @@ class PlayerActivity : AppCompatActivity() {
                         // Once ordinary HTTP/DRM VOD has played successfully, a long rebuffer is a source/network
                         // problem, not a reason to flicker forever. Give short stalls room to recover, then make the
                         // state explicit and let the viewer decide whether to retry or choose another source.
+                        if (live && liveReady && state == Player.STATE_BUFFERING) repost(liveStallTimeout, 12_000)
                         if (!live && liveReady && state == Player.STATE_BUFFERING &&
                             !intent.getBooleanExtra("torrent", false)) {
                             repost(vodStallTimeout, 25_000)
@@ -1376,9 +1400,12 @@ class PlayerActivity : AppCompatActivity() {
                             if (o != C.TIME_UNSET && o in 1_000L..30_000L) liveEdge = o           // where "live" sits on this channel
                         }
                         if (state != Player.STATE_READY) return
+                        if (catchUp != null) player?.let { slidingArchive = it.isCurrentMediaItemDynamic }
                         liveReady = true
                         handler.removeCallbacks(liveStartTimeout)
                         handler.removeCallbacks(vodStallTimeout)
+                        handler.removeCallbacks(liveStallTimeout)
+                        liveStalls = 0
                         hideErrorPanel()
                         if (retries > 0) { retries = 0; handler.postDelayed(hideOsd, 1_500) }
                     }
@@ -1433,14 +1460,14 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<View>(R.id.errbox).apply { layoutDirection = dir; setBackgroundColor(fade(skin.night, 0xF0)) }
         findViewById<View>(R.id.nextbox).apply {
             layoutDirection = dir
-            setBackgroundColor(fade(skin.night, 0xF0))
+            background = rounded(fade(skin.night, 0xF0), 18f)
             // the corner the writing ends in: bottom left in Hebrew
             (layoutParams as android.widget.FrameLayout.LayoutParams).gravity =
                 android.view.Gravity.BOTTOM or (if (skin.rtl) android.view.Gravity.LEFT else android.view.Gravity.RIGHT)
         }
         findViewById<TextView>(R.id.nextLbl).setTextColor(skin.muted)
         findViewById<TextView>(R.id.nextName).setTextColor(skin.light)
-        findViewById<TextView>(R.id.nextGo).apply { setBackgroundColor(skin.accent); setTextColor(skin.onAccent) }
+        findViewById<TextView>(R.id.nextGo).apply { background = rounded(skin.accent, 12f); setTextColor(skin.onAccent) }
         findViewById<TextView>(R.id.chNum).apply { setBackgroundColor(skin.accent); setTextColor(skin.onAccent) }
         findViewById<TextView>(R.id.chName).setTextColor(skin.light)
         findViewById<TextView>(R.id.nowTitle).setTextColor(skin.light)
@@ -2243,7 +2270,12 @@ class PlayerActivity : AppCompatActivity() {
     /** Whether the minute [t] is in what the catch-up player already holds. */
     private fun inCatchUp(p: ExoPlayer, t: Long): Boolean {
         val rel = relPosition(p, t)
-        return rel >= 0 && (p.duration == C.TIME_UNSET || rel < p.duration - 2_000)
+        if (rel < 0) return false
+        // An archive served as a sliding playlist (utc=, timeshift) grows at the pace it plays: ahead of what has arrived
+        // there is nothing to seek to yet. A seek there spun for ten minutes on the living-room box (#546); from that minute,
+        // as a fresh archive request, plays in a second or two.
+        if (p.isCurrentMediaItemDynamic && rel > p.currentPosition) return rel <= p.bufferedPosition - 1_000
+        return p.duration == C.TIME_UNSET || rel < p.duration - 2_000
     }
 
     /** How far behind the true present a live stream plays when it is "live": the player keeps some seconds in hand,
@@ -2261,16 +2293,27 @@ class PlayerActivity : AppCompatActivity() {
         showBanner()
     }
 
+    /** Whether this channel's archive comes as a playlist that slides from the minute asked for (utc=, timeshift): seen
+     *  on the last catch-up that played, else guessed from the address. */
+    private var slidingArchive: Boolean? = null
+    private fun archiveSlides(): Boolean = slidingArchive ?: archList(sources[index]).getOrNull(archTry)
+        ?.let { "utc=" in it || "/timeshift/" in it || "timeshift_abs" in it } ?: false
+
     /** Play the archive from the minute [atMs] - to the present, or three hours on, whichever is nearer. */
     private fun playAt(atMs: Long) {
         val nowSec = System.currentTimeMillis() / 1000
         val from = atMs / 1000
-        val start = (atMs - PRE_MS) / 1000
+        // A finished recording opens a little before the minute and is sought into, so a few presses back are in hand.
+        // A sliding one plays from where its window ENDS - the minute asked for - less the seconds the player keeps
+        // behind an edge, and grows only as it plays: asked from 40s before, a press forward landed 40s back, and a
+        // seek to the minute ran past the window's end (#546). So it is asked from that much after the minute.
+        val sliding = archiveSlides()
+        val start = (if (sliding) atMs + liveEdgeMs() else atMs - PRE_MS) / 1000
         val dur = minOf(3 * 3600L, nowSec - start)
         if (dur < 30) return goLive()
         val prog = guides[sources[index].epg]?.firstOrNull { from in it.from until it.to }
         catchUp = Prog(start, start + dur, prog?.name ?: "")
-        catchSeekMs = atMs - start * 1000
+        catchSeekMs = if (sliding) 0L else atMs - start * 1000
         walking = false; walkAt = null; pendingAt = -1
         archTry = 0; retries = 0
         restartPlayer(150)
@@ -2490,6 +2533,12 @@ class PlayerActivity : AppCompatActivity() {
         val target = (if (pendingAt > 0) pendingAt else if (aimActive()) aimAt else posEpochMs()) + direction * step
         val c = catchUp
         if (direction > 0 && target >= nowMs - liveEdgeMs() - 3_000) {       // forward into the present: the live edge
+            // already there: nothing to move to. A seek to the edge it is standing on made the stream lose its place and
+            // spin for ten minutes on the living-room box (#546) - say so and leave the picture alone
+            if (c == null && pendingAt <= 0 && !aimActive() && nowMs - posEpochMs() <= liveEdgeMs() + 8_000) {
+                if (!held) showMessage("כבר בשידור חי", 1_500)
+                return
+            }
             if (!held) showSeekSign(direction * step, nowMs)                 // a held run says where it is in the banner, not in the middle of the picture
             aimAt = -1L
             if (c != null || pendingAt > 0) goLive() else p.seekToDefaultPosition()
@@ -2520,6 +2569,7 @@ class PlayerActivity : AppCompatActivity() {
         if (sources.size < 2) return
         handler.removeCallbacks(liveScrubTick); liveScrubAt = -1L   // a run on the old channel is not carried to the new one
         catchUp = null                                           // another channel starts at its live edge
+        slidingArchive = null                                    // ... and its archive may come another way
         aimAt = -1L
         walking = false
         walkAt = null
@@ -2565,6 +2615,7 @@ class PlayerActivity : AppCompatActivity() {
         android.util.Log.w("VEO-player", "error ${error.errorCodeName}: ${generateSequence<Throwable>(error) { it.cause }.mapNotNull { it.message }.joinToString(" / ").take(200)}")
         handler.removeCallbacks(liveStartTimeout)
         handler.removeCallbacks(vodStallTimeout)
+        handler.removeCallbacks(liveStallTimeout)
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             restartPlayer(0)   // rejoin the live edge now
             return
@@ -2904,6 +2955,7 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacks(liveSyncTick)
         stopNextFill()                              // the next episode is not started from a screen nobody is looking at
         handler.removeCallbacks(vodStallTimeout)
+        handler.removeCallbacks(liveStallTimeout)
         // the car's screen is showing the picture: the player goes on, with the phone's screen off
         if (CarHub.onCar()) { player?.let { saveProgress(it.currentPosition, it.duration) }; return }
         player?.let { resumePosition = it.currentPosition; saveProgress(it.currentPosition, it.duration); it.release() }

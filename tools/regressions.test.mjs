@@ -657,7 +657,7 @@ test('live TV: a short press walks the guide, a held key scrubs, and the bar is 
   assert.match(kt, /bar\.markLabel = clock24s\.format\(java\.util\.Date\(at\)\)/);                               // the time beside the arrow
   assert.doesNotMatch(kt, /מאחורי השידור החי|timelineSpanMs|הציר:/);                      // no "N seconds behind live" captions, no ruler
   assert.match(bar, /var marker = -1/); assert.match(bar, /var markLabel/);
-  assert.match(kt, /catchSeekMs = atMs - start \* 1000/);                                 // the archive opens a little before the minute asked for
+  assert.match(kt, /catchSeekMs = if \(sliding\) 0L else atMs - start \* 1000/);         // a finished archive opens a little before the minute; a sliding one at it (#546)
 });
 
 test('The taste asks for 720p and starts loading soon after the remote rests', async () => {
@@ -705,7 +705,7 @@ test('an unsent local profile edit is not overwritten by the account, and the ac
 
 test('the taste plays on a television only, never on a phone (#213)', async () => {
   const taste = await readFile(path.join(assets, 'js/ui/taste.js'), 'utf8');
-  assert.match(taste, /settings\.preview === 'off' \|\| Date\.now\(\) - store\.get\('tasteOff', 0\) < TASTE_OFF_MS \|\| !IS_TV_DEVICE/);
+  assert.match(taste, /if\(!yt \|\| LOW_RAM \|\| settings\.preview === 'off' \|\| Date\.now\(\) - store\.get\('tasteOff', 0\) < TASTE_OFF_MS \|\| !IS_TV_DEVICE/); assert.match(taste, /mb > 0 && mb < 3000/);   // no trailers on a 2 GB box
   assert.doesNotMatch(taste, /isTvLayout/);            // that one is always true: the layout is one
 });
 
@@ -1030,7 +1030,8 @@ test('the player info bar is sized by screen (a phone much lower than a televisi
   assert.match(phone, /name="info_pad_v">6dp/);
   assert.match(tv, /name="info_pad_v">9dp/);
   assert.match(k, /private fun startNextFill\(\)/);
-  assert.match(k, /if \(ended && nextFill == null\) startNextFill\(\)/);
+  assert.match(k, /if \(nextFill == null\) startNextFill\(\)/);   // it counts down from the moment it is up
+  assert.match(k, /NEXT_FILL_MS - \(android\.os\.SystemClock\.uptimeMillis\(\) - began\)/);   // by the clock: an animator is scaled by the system (0.5 halved the ten seconds)
   assert.doesNotMatch(k, /nextCount/);
 });
 

@@ -244,6 +244,10 @@ class MainActivity : AppCompatActivity() {
         /** True on Android TV; the page then defaults to its TV (10-foot) layout. */
         @JavascriptInterface fun isTv(): Boolean = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
+        /** The device's memory in MB: a 2 GB box cannot carry a YouTube trailer inside the page as well (ui/taste.js). */
+        @JavascriptInterface fun ramMb(): Int = android.app.ActivityManager.MemoryInfo().also {
+            (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }.totalMem.let { (it shr 20).toInt() }
+
         /** [videoId]/[release] drive the Hebrew subtitle lookup (Stremio id and release/file name). */
         @JavascriptInterface fun playUrl(url: String, title: String, videoId: String, release: String, meta: String, pos: Long) {
             Subtitles.prefetch(applicationContext, videoId, release)
