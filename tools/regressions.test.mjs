@@ -1031,6 +1031,7 @@ test('the player info bar is sized by screen (a phone much lower than a televisi
   assert.match(tv, /name="info_pad_v">9dp/);
   assert.match(k, /private fun startNextFill\(\)/);
   assert.match(k, /if \(nextFill == null\) startNextFill\(\)/);   // it counts down from the moment it is up
+  assert.match(k, /NEXT_FILL_MS - \(android\.os\.SystemClock\.uptimeMillis\(\) - began\)/);   // by the clock: an animator is scaled by the system (0.5 halved the ten seconds)
   assert.doesNotMatch(k, /nextCount/);
 });
 

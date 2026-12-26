@@ -123,7 +123,7 @@ class PlayerActivity : AppCompatActivity() {
      * The button's fill, once this episode has ended: it runs for the time the viewer has to press the button, and when it is
      * full the next episode starts by itself. Null while the episode has not ended (or the viewer has put the card away).
      */
-    private var nextFill: android.animation.ValueAnimator? = null
+    private var nextFill: Runnable? = null
     /** How long the viewer has to press it before the next episode starts by itself. */
     private val NEXT_FILL_MS = 10_000L
     /** Leaving for the next episode: this one counts as watched to the end, and its torrent is already let go. */
@@ -1213,25 +1213,23 @@ class PlayerActivity : AppCompatActivity() {
             if (skin.rtl) android.view.Gravity.RIGHT else android.view.Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL)
         go.background = android.graphics.drawable.LayerDrawable(arrayOf(track, clip))
         go.setTextColor(skin.light)
-        nextFill = android.animation.ValueAnimator.ofInt(10_000, 0).apply {          // full, emptying as the seconds go
-            duration = NEXT_FILL_MS
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { clip.level = it.animatedValue as Int }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                private var cancelled = false
-                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (cancelled) return
-                    nextFill = null
-                    goNext()
-                }
-            })
-            start()
+        // Timed by the clock, not by an animator: an animator's length is multiplied by the system's animation scale, and on
+        // the living-room box that is 0.5 - the ten seconds ran out in five (at 0 they would not have been there at all).
+        val began = android.os.SystemClock.uptimeMillis()
+        val tick = object : Runnable {
+            override fun run() {
+                if (nextFill !== this) return
+                val left = NEXT_FILL_MS - (android.os.SystemClock.uptimeMillis() - began)
+                clip.level = (10_000 * left.coerceAtLeast(0) / NEXT_FILL_MS).toInt()     // full, emptying as the seconds go
+                if (left <= 0) { nextFill = null; goNext() } else handler.postDelayed(this, 40)
+            }
         }
+        nextFill = tick
+        tick.run()
     }
 
     private fun stopNextFill() {
-        nextFill?.cancel()
+        nextFill?.let { handler.removeCallbacks(it) }
         nextFill = null
         idleNextButton()
     }
@@ -1245,7 +1243,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun goNext() {
         if (toNext) return
         toNext = true
-        nextFill?.cancel()
+        nextFill?.let { handler.removeCallbacks(it) }
         nextFill = null
         player?.let { saveProgress(it.duration, it.duration) }
         // The torrent is let go now, not when this screen is gone: the next episode may well be in the
